@@ -1592,6 +1592,32 @@ class SourceGeneratorTests: XCTestCase {
                 try pbxProj.expectFile(paths: ["CustomGroup2", "Sources/B", "C", "c.swift"], names: ["CustomGroup2", "B", "C", "c.swift"], buildPhase: .sources)
             }
 
+            $0.it("keeps source names in custom groups") {
+
+                let directories = """
+                - Sources:
+                  - a.swift
+                  - B:
+                    - b.swift
+                  - C:
+                    - c.swift
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: [
+                    TargetSource(path: "Sources/a.swift", name: "renamed.swift", group: "CustomGroup"),
+                    TargetSource(path: "Sources/B", name: "RenamedB", group: "CustomGroup", createIntermediateGroups: false),
+                    TargetSource(path: "Sources/C", name: "RenamedC", group: "Sources/CustomGroup"),
+                ])
+
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target])
+
+                let pbxProj = try project.generatePbxProj()
+                try pbxProj.expectFile(paths: ["CustomGroup", "Sources/a.swift"], names: ["CustomGroup", "renamed.swift"], buildPhase: .sources)
+                try pbxProj.expectFile(paths: ["CustomGroup", "Sources/B", "b.swift"], names: ["CustomGroup", "RenamedB", "b.swift"], buildPhase: .sources)
+                try pbxProj.expectFile(paths: ["Sources", "CustomGroup", "C", "c.swift"], names: ["Sources", "CustomGroup", "RenamedC", "c.swift"], buildPhase: .sources)
+            }
+
             $0.it("generates folder references") {
                 let directories = """
                 Sources:
