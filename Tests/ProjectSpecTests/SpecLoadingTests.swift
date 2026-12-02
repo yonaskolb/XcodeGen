@@ -1383,6 +1383,31 @@ class SpecLoadingTests: XCTestCase {
                 try expect(scheme.management) == expectedManagement
             }
 
+            $0.it("parses scheme build types given as a single string") {
+                let schemeDictionary: [String: Any] = [
+                    "build": [
+                        "targets": [
+                            "Target1": "run",
+                            "Target2": "test",
+                            "Target3": "profile",
+                            "Target4": "analyze",
+                            "Target5": "archive",
+                            "Target6": "running",
+                        ],
+                    ],
+                ]
+                let scheme = try Scheme(name: "Scheme", jsonDictionary: schemeDictionary)
+                let expectedTargets: [Scheme.BuildTarget] = [
+                    Scheme.BuildTarget(target: "Target1", buildTypes: [.running]),
+                    Scheme.BuildTarget(target: "Target2", buildTypes: [.testing]),
+                    Scheme.BuildTarget(target: "Target3", buildTypes: [.profiling]),
+                    Scheme.BuildTarget(target: "Target4", buildTypes: [.analyzing]),
+                    Scheme.BuildTarget(target: "Target5", buildTypes: [.archiving]),
+                    Scheme.BuildTarget(target: "Target6", buildTypes: [.running]),
+                ]
+                try expect(scheme.build.targets) == expectedTargets
+            }
+
             $0.it("parses schemes variables") {
                 let schemeDictionary: [String: Any] = [
                     "build": [

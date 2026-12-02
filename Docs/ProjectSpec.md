@@ -1017,7 +1017,7 @@ Schemes allows for more control than the convenience [Target Scheme](#target-sch
 
 ### Build
 
-- [x] **targets**: **[String:String]** or **[String:[String]]** - A map of target names to build and which build types they should be enabled for. The build types can be `all`, `none`, or an array of the following types:
+- [x] **targets**: **[String:String]** or **[String:[String]]** - A map of target names to build and which build types they should be enabled for. The build types can be `all`, `none`, one of the following types, or an array of them:
 	- `run` or `running`
 	- `test` or `testing`
 	- `profile` or `profiling`
