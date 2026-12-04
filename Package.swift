@@ -66,6 +66,7 @@ let package = Package(
             "TestSupport",
         ]),
         .testTarget(name: "FixtureTests", dependencies: [
+            "XcodeGenCLI",
             "XcodeGenKit",
             .product(name: "Spectre", package: "Spectre"),
             .product(name: "PathKit", package: "PathKit"),
