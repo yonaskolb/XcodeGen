@@ -69,7 +69,7 @@ class GenerateCommand: ProjectCommand {
             cacheFilePath.exists {
             do {
                 let existingCacheFile: String = try cacheFilePath.read()
-                if cacheFile.string == existingCacheFile {
+                if cacheFile.string == existingCacheFile, generatedPlistsExist(for: project) {
                     info("Project \(project.name) has not changed since cache was written")
                     return
                 }
@@ -140,6 +140,14 @@ class GenerateCommand: ProjectCommand {
         // run post gen command
         if let command = project.options.postGenCommand {
             try Task.run(bash: command, directory: projectDirectory.absolute().string)
+        }
+    }
+
+    private func generatedPlistsExist(for project: Project) -> Bool {
+        project.targets.allSatisfy { target in
+            [target.info, target.entitlements].compactMap { $0 }.allSatisfy { plist in
+                (project.basePath + plist.path).exists
+            }
         }
     }
 }
