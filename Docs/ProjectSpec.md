@@ -1024,6 +1024,8 @@ Schemes allows for more control than the convenience [Target Scheme](#target-sch
 	- `analyze` or `analyzing`
 	- `archive` or `archiving`
 
+  As a single string, `testing` enables `test` and `analyze`, and `indexing` enables `test`, `analyze` and `archive`.
+
 - [ ] **parallelizeBuild**: **Bool** - Whether or not your targets should be built in parallel. By default this is `true` if not set.
   - `true`: Build targets in parallel
   - `false`: Build targets serially
