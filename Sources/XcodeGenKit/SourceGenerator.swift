@@ -879,7 +879,7 @@ class SourceGenerator {
 
         if hasCustomParent {
             createParentGroups(customParentGroups, for: sourceReference)
-            try makePathRelative(for: sourceReference, at: path)
+            try makePathRelative(for: sourceReference, at: path, name: targetSource.name)
         } else if createIntermediateGroups {
             createIntermediaGroups(for: sourceReference, at: sourcePath)
             if type != .folder {
@@ -972,8 +972,8 @@ class SourceGenerator {
         }
     }
 
-    // Make the fileElement path and name relative to its parents aggregated paths
-    private func makePathRelative(for fileElement: PBXFileElement, at path: Path) throws {
+    // Make the fileElement path and name relative to its parents aggregated paths, keeping a custom name if there is one
+    private func makePathRelative(for fileElement: PBXFileElement, at path: Path, name: String? = nil) throws {
         // This makes the fileElement path relative to its parent and not to the project. Xcode then rebuilds the actual
         // path for the file based on the hierarchy this fileElement lives in.
         var paths: [String] = []
@@ -994,7 +994,7 @@ class SourceGenerator {
 
         if relativePathString != fileElement.path {
             fileElement.path = relativePathString
-            fileElement.name = relativePath.lastComponent
+            fileElement.name = name ?? relativePath.lastComponent
         }
     }
 
