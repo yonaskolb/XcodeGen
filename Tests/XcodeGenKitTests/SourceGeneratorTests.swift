@@ -1651,6 +1651,9 @@ class SourceGeneratorTests: XCTestCase {
                 try pbxProj.expectFile(paths: ["Resources/Packs"], names: ["Packs"], buildPhase: .resources)
                 let fileRef = try unwrap(pbxProj.getFileReference(paths: ["Resources/Packs"], names: ["Packs"]))
                 try expect(fileRef.sourceTree) == .sourceRoot
+                try expect(fileRef.lastKnownFileType) == "folder"
+                try expect(fileRef.path) == "Resources/Packs"
+                try expect(fileRef.name) == "Packs"
             }
 
             $0.it("generates folder references with custom group") {
@@ -1670,6 +1673,9 @@ class SourceGeneratorTests: XCTestCase {
                 try pbxProj.expectFile(paths: ["Resources", "Resources/Packs"], names: ["Resources", "Packs"], buildPhase: .resources)
                 let fileRef = try unwrap(pbxProj.getFileReference(paths: ["Resources", "Resources/Packs"], names: ["Resources", "Packs"]))
                 try expect(fileRef.sourceTree) == .sourceRoot
+                try expect(fileRef.lastKnownFileType) == "folder"
+                try expect(fileRef.path) == "Resources/Packs"
+                try expect(fileRef.name) == "Packs"
             }
 
             $0.it("generates folder references with different projectDirectory") {
@@ -1691,6 +1697,9 @@ class SourceGeneratorTests: XCTestCase {
                 try pbxProj.expectFile(paths: ["SubDir/Resources/Packs"], names: ["Packs"], buildPhase: .resources)
                 let fileRef = try unwrap(pbxProj.getFileReference(paths: ["SubDir/Resources/Packs"], names: ["Packs"]))
                 try expect(fileRef.sourceTree) == .sourceRoot
+                try expect(fileRef.lastKnownFileType) == "folder"
+                try expect(fileRef.path) == "SubDir/Resources/Packs"
+                try expect(fileRef.name) == "Packs"
             }
 
             $0.it("generates folder references when parent is also in fileGroups") {
@@ -1717,6 +1726,9 @@ class SourceGeneratorTests: XCTestCase {
                 try pbxProj.expectFile(paths: ["Resources/Packs"], names: ["Packs"], buildPhase: .resources)
                 let fileRef = try unwrap(pbxProj.getFileReference(paths: ["Resources/Packs"], names: ["Packs"]))
                 try expect(fileRef.sourceTree) == .sourceRoot
+                try expect(fileRef.lastKnownFileType) == "folder"
+                try expect(fileRef.path) == "Resources/Packs"
+                try expect(fileRef.name) == "Packs"
             }
 
             $0.it("adds files to correct build phase") {
