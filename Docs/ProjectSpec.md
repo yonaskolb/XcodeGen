@@ -406,7 +406,7 @@ Settings are merged in the following order: `groups`, `base`, `configs` (simple 
 - [ ] **transitivelyLinkDependencies**: **Bool** - If this is not specified the value from the project set in [Options](#options)`.transitivelyLinkDependencies` will be used.
 - [ ] **directlyEmbedCarthageDependencies**: **Bool** - If this is `true` Carthage framework dependencies will be embedded using an `Embed Frameworks` build phase instead of the `copy-frameworks` script. Defaults to `true` for all targets except iOS/tvOS/watchOS Applications.
 - [ ] **requiresObjCLinking**: **Bool** - If this is `true` any targets that link to this target will have `-ObjC` added to their `OTHER_LDFLAGS`. This is required if a static library or framework has any categories or extensions on Objective-C code. See [this guide](https://pewpewthespells.com/blog/objc_linker_flags.html#objc) for more details. Defaults to `true` if `type` is `library.static` or `framework.static`, or if `type` is `framework` with `MACH_O_TYPE` set to `staticlib`. If you are 100% sure you don't have categories or extensions on Objective-C code (pure Swift with no use of Foundation/UIKit) you can set this to `false`, otherwise it's best to leave it alone. You may also need to set it to `false` if `-ObjC` causes duplicate symbol errors, for example when several static frameworks depend on the same Swift Package with Objective-C code (such as Firebase): `-ObjC` makes the linker load every Objective-C object file from each of them.
-- [ ] **onlyCopyFilesOnInstall**: **Bool** – If this is `true`, the `Embed Frameworks` and `Embed App Extensions` (if available) build phases will have the "Copy only when installing" chekbox checked. Defaults to `false`.
+- [ ] **onlyCopyFilesOnInstall**: **Bool** – If this is `true`, the `Embed Frameworks` and `Embed App Extensions` (if available) build phases will have the "Copy only when installing" checkbox checked. Defaults to `false`.
 - [ ] **buildToolPlugins**: **[[Build Tool Plug-ins](#build-tool-plug-ins)]** - Commands for the build system that run automatically *during* the build.
 - [ ] **preBuildScripts**: **[[Build Script](#build-script)]** - Build scripts that run *before* any other build phases
 - [ ] **postCompileScripts**: **[[Build Script](#build-script)]** - Build scripts that run after the Compile Sources phase
@@ -1162,7 +1162,7 @@ Note that the path the gpx file will be prefixed according to the `schemePathPre
 ### Scheme Management
 - [ ] **shared**: **Bool** - indicates whether the scheme is shared
 - [ ] **orderHint**: **Int** - used by Xcode to sort the schemes
-- [ ] **isShown**: **Bool** - indicates whether the sheme is shown in the scheme list
+- [ ] **isShown**: **Bool** - indicates whether the scheme is shown in the scheme list
 
 ### Environment Variable
 

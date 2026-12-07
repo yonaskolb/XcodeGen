@@ -17,7 +17,7 @@ It's recommended to set up some [git hooks](https://git-scm.com/book/en/v2/Custo
   - `post-checkout`
   - `post-rewrite`
   - `post-merge`
-- run `xcodegen cache` on `pre-commit`. This will make sure that when switching branches the cache will be updated in case you made local changes, or are ammending a commit that added a new file.
+- run `xcodegen cache` on `pre-commit`. This will make sure that when switching branches the cache will be updated in case you made local changes, or are amending a commit that added a new file.
  
 ## Can I use CocoaPods
 Yes, you will just need to run `pod install` after the project is generated to integrate Cocoapods changes.
