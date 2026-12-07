@@ -1634,6 +1634,91 @@ class SourceGeneratorTests: XCTestCase {
                 try pbxProj.expectFile(paths: ["Sources", "Sources/A"], names: ["Sources", "A"], buildPhase: .resources)
             }
 
+            $0.it("generates nested folder references with buildPhase resources") {
+                let directories = """
+                Resources:
+                  Packs:
+                    - pack.json
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: [
+                    TargetSource(path: "Resources/Packs", type: .folder, buildPhase: .resources),
+                ])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target])
+
+                let pbxProj = try project.generatePbxProj()
+                try pbxProj.expectFile(paths: ["Resources/Packs"], names: ["Packs"], buildPhase: .resources)
+                let fileRef = try unwrap(pbxProj.getFileReference(paths: ["Resources/Packs"], names: ["Packs"]))
+                try expect(fileRef.sourceTree) == .sourceRoot
+            }
+
+            $0.it("generates folder references with custom group") {
+                let directories = """
+                Resources:
+                  Packs:
+                    - pack.json
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: [
+                    TargetSource(path: "Resources/Packs", group: "Resources", type: .folder, buildPhase: .resources),
+                ])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target])
+
+                let pbxProj = try project.generatePbxProj()
+                try pbxProj.expectFile(paths: ["Resources", "Resources/Packs"], names: ["Resources", "Packs"], buildPhase: .resources)
+                let fileRef = try unwrap(pbxProj.getFileReference(paths: ["Resources", "Resources/Packs"], names: ["Resources", "Packs"]))
+                try expect(fileRef.sourceTree) == .sourceRoot
+            }
+
+            $0.it("generates folder references with different projectDirectory") {
+                let directories = """
+                SubDir:
+                  Resources:
+                    Packs:
+                      - pack.json
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: [
+                    TargetSource(path: "Resources/Packs", type: .folder, buildPhase: .resources),
+                ])
+                let project = Project(basePath: directoryPath + "SubDir", name: "Test", targets: [target])
+
+                let generator = PBXProjGenerator(project: project, projectDirectory: directoryPath)
+                let pbxProj = try generator.generate()
+                try pbxProj.expectFile(paths: ["SubDir/Resources/Packs"], names: ["Packs"], buildPhase: .resources)
+                let fileRef = try unwrap(pbxProj.getFileReference(paths: ["SubDir/Resources/Packs"], names: ["Packs"]))
+                try expect(fileRef.sourceTree) == .sourceRoot
+            }
+
+            $0.it("generates folder references when parent is also in fileGroups") {
+                let directories = """
+                Resources:
+                  Packs:
+                    - pack.json
+                  Other:
+                    - info.txt
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: [
+                    TargetSource(path: "Resources/Packs", type: .folder, buildPhase: .resources),
+                ])
+                let project = Project(
+                    basePath: directoryPath,
+                    name: "Test",
+                    targets: [target],
+                    fileGroups: ["Resources"]
+                )
+
+                let pbxProj = try project.generatePbxProj()
+                try pbxProj.expectFile(paths: ["Resources/Packs"], names: ["Packs"], buildPhase: .resources)
+                let fileRef = try unwrap(pbxProj.getFileReference(paths: ["Resources/Packs"], names: ["Packs"]))
+                try expect(fileRef.sourceTree) == .sourceRoot
+            }
+
             $0.it("adds files to correct build phase") {
                 let directories = """
                   A:
