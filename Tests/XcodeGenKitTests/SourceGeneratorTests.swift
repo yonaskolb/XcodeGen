@@ -346,6 +346,114 @@ class SourceGeneratorTests: XCTestCase {
                 try expect([syncedFolder]) == pbxProj.nativeTargets.first?.fileSystemSynchronizedGroups
             }
 
+            $0.it("generates intermediate groups for nested defaultSourceDirectoryType syncedFolder") {
+                let directories = """
+                Apps:
+                  MyApp-iOS:
+                    - ContentView.swift
+                  Nested:
+                    DeepApp:
+                      - App.swift
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "MyApp", type: .application, platform: .iOS, sources: [
+                    "Apps/MyApp-iOS",
+                    "Apps/Nested/DeepApp",
+                ])
+                let options = SpecOptions(createIntermediateGroups: true, defaultSourceDirectoryType: .syncedFolder)
+                let project = Project(basePath: directoryPath, name: "MyApp", targets: [target], options: options)
+
+                let pbxProj = try project.generatePbxProj()
+                let mainGroup = try pbxProj.getMainGroup()
+
+                try expect(mainGroup.children.compactMap { $0 as? PBXFileSystemSynchronizedRootGroup }.isEmpty) == true
+
+                let appsGroup = try unwrap(mainGroup.children.compactMap { $0 as? PBXGroup }.first { $0.nameOrPath == "Apps" })
+                try expect(appsGroup.path) == "Apps"
+                try expect(appsGroup.sourceTree) == .group
+
+                let appSyncedFolder = try unwrap(appsGroup.children.compactMap { $0 as? PBXFileSystemSynchronizedRootGroup }.first { $0.nameOrPath == "MyApp-iOS" })
+                try expect(appSyncedFolder.path) == "MyApp-iOS"
+                try expect(appSyncedFolder.sourceTree) == .group
+
+                let nestedGroup = try unwrap(appsGroup.children.compactMap { $0 as? PBXGroup }.first { $0.nameOrPath == "Nested" })
+                try expect(nestedGroup.path) == "Nested"
+                try expect(nestedGroup.sourceTree) == .group
+
+                let deepSyncedFolder = try unwrap(nestedGroup.children.compactMap { $0 as? PBXFileSystemSynchronizedRootGroup }.first { $0.nameOrPath == "DeepApp" })
+                try expect(deepSyncedFolder.path) == "DeepApp"
+                try expect(deepSyncedFolder.sourceTree) == .group
+
+                let syncedGroups = try unwrap(pbxProj.nativeTargets.first?.fileSystemSynchronizedGroups)
+                try expect(syncedGroups.count) == 2
+                try expect(syncedGroups.contains { $0 === appSyncedFolder }) == true
+                try expect(syncedGroups.contains { $0 === deepSyncedFolder }) == true
+            }
+
+            $0.it("generates top-level syncedFolder with lastComponent name when createIntermediateGroups is false") {
+                let directories = """
+                Apps:
+                  MyApp-iOS:
+                    - ContentView.swift
+                  MyApp-macOS:
+                    - ContentView.swift
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "MyApp", type: .application, platform: .iOS, sources: [
+                    "Apps/MyApp-iOS",
+                    TargetSource(path: "Apps/MyApp-macOS", createIntermediateGroups: false),
+                ])
+                let options = SpecOptions(createIntermediateGroups: false, defaultSourceDirectoryType: .syncedFolder)
+                let project = Project(basePath: directoryPath, name: "MyApp", targets: [target], options: options)
+
+                let pbxProj = try project.generatePbxProj()
+                let mainGroup = try pbxProj.getMainGroup()
+
+                try expect(mainGroup.children.compactMap { $0 as? PBXGroup }.contains { $0.nameOrPath == "Apps" }) == false
+
+                let syncedFolders = mainGroup.children.compactMap { $0 as? PBXFileSystemSynchronizedRootGroup }
+                try expect(syncedFolders.count) == 2
+
+                let iOSFolder = try unwrap(syncedFolders.first { $0.path == "Apps/MyApp-iOS" })
+                try expect(iOSFolder.name) == "MyApp-iOS"
+                try expect(iOSFolder.sourceTree) == .group
+
+                let macOSFolder = try unwrap(syncedFolders.first { $0.path == "Apps/MyApp-macOS" })
+                try expect(macOSFolder.name) == "MyApp-macOS"
+                try expect(macOSFolder.sourceTree) == .group
+            }
+
+            $0.it("respects per-source createIntermediateGroups override for syncedFolder") {
+                let directories = """
+                Apps:
+                  MyApp-iOS:
+                    - ContentView.swift
+                  MyApp-macOS:
+                    - ContentView.swift
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "MyApp", type: .application, platform: .iOS, sources: [
+                    "Apps/MyApp-iOS",
+                    TargetSource(path: "Apps/MyApp-macOS", createIntermediateGroups: false),
+                ])
+                let options = SpecOptions(createIntermediateGroups: true, defaultSourceDirectoryType: .syncedFolder)
+                let project = Project(basePath: directoryPath, name: "MyApp", targets: [target], options: options)
+
+                let pbxProj = try project.generatePbxProj()
+                let mainGroup = try pbxProj.getMainGroup()
+
+                let appsGroup = try unwrap(mainGroup.children.compactMap { $0 as? PBXGroup }.first { $0.nameOrPath == "Apps" })
+                let iOSFolder = try unwrap(appsGroup.children.compactMap { $0 as? PBXFileSystemSynchronizedRootGroup }.first { $0.nameOrPath == "MyApp-iOS" })
+                try expect(iOSFolder.path) == "MyApp-iOS"
+
+                let macOSFolder = try unwrap(mainGroup.children.compactMap { $0 as? PBXFileSystemSynchronizedRootGroup }.first { $0.path == "Apps/MyApp-macOS" })
+                try expect(macOSFolder.name) == "MyApp-macOS"
+                try expect(macOSFolder.sourceTree) == .group
+            }
+
             $0.it("adds excludes as membership exceptions for synced folder") {
                 let directories = """
                 Sources:

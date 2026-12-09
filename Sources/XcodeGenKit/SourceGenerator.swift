@@ -850,10 +850,11 @@ class SourceGenerator {
                     .sorted()
                 syncedRootGroup.explicitFolders = newExplicitFolders
             } else {
+                let name = targetSource.name ?? (relativePath.string != path.lastComponent ? path.lastComponent : nil)
                 syncedRootGroup = PBXFileSystemSynchronizedRootGroup(
                     sourceTree: .group,
                     path: relativePath.string,
-                    name: targetSource.name,
+                    name: name,
                     explicitFileTypes: [:],
                     exceptions: [],
                     explicitFolders: resolvedExplicitFolders
