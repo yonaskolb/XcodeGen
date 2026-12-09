@@ -61,17 +61,21 @@ class GenerateCommand: ProjectCommand {
             }
         }
 
-        let projectExists = project.projectFileFormat.projectFilePath(in: projectPath).exists
+        let fileWriter = FileWriter(project: project)
 
         // check cache
         if let cacheFile = cacheFile,
-            projectExists,
             cacheFilePath.exists {
             do {
                 let existingCacheFile: String = try cacheFilePath.read()
-                if cacheFile.string == existingCacheFile, generatedPlistsExist(for: project) {
-                    info("Project \(project.name) has not changed since cache was written")
-                    return
+                if cacheFile.string == existingCacheFile {
+                    let missingOutputs = fileWriter.missingOutputs(projectPath: projectPath)
+                    if missingOutputs.isEmpty {
+                        info("Project \(project.name) has not changed since cache was written")
+                        return
+                    }
+                    let missingPaths = missingOutputs.map { $0.string }.joined(separator: ", ")
+                    info("Project \(project.name) has not changed since cache was written, but generated files are missing: \(missingPaths)")
                 }
             } catch {
                 info("Couldn't load cache at \(cacheFile)")
@@ -88,7 +92,6 @@ class GenerateCommand: ProjectCommand {
 
         // generate plists
         info("⚙️  Generating plists...")
-        let fileWriter = FileWriter(project: project)
         do {
             try fileWriter.writePlists()
             if onlyPlists {
@@ -140,14 +143,6 @@ class GenerateCommand: ProjectCommand {
         // run post gen command
         if let command = project.options.postGenCommand {
             try Task.run(bash: command, directory: projectDirectory.absolute().string)
-        }
-    }
-
-    private func generatedPlistsExist(for project: Project) -> Bool {
-        project.targets.allSatisfy { target in
-            [target.info, target.entitlements].compactMap { $0 }.allSatisfy { plist in
-                (project.basePath + plist.path).exists
-            }
         }
     }
 }
