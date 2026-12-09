@@ -44,8 +44,26 @@ public class FileWriter {
         }
     }
 
+    /// The files that generation writes: the project file and every target's Info.plist and entitlements
+    public func outputPaths(projectPath: Path? = nil) -> [Path] {
+        let projectPath = projectPath ?? project.defaultProjectPath
+        let plistPaths = project.targets.flatMap { target in
+            [target.info, target.entitlements].compactMap { $0 }.map { plistPath($0.path) }
+        }
+        return [project.projectFileFormat.projectFilePath(in: projectPath)] + plistPaths
+    }
+
+    /// The generated files that don't exist on disk. If any are missing the project needs to be generated, even if the spec hasn't changed
+    public func missingOutputs(projectPath: Path? = nil) -> [Path] {
+        outputPaths(projectPath: projectPath).filter { !$0.exists }
+    }
+
+    private func plistPath(_ path: String) -> Path {
+        project.basePath + path
+    }
+
     private func writePlist(_ plist: [String: Any], path: String) throws {
-        let path = project.basePath + path
+        let path = plistPath(path)
         if path.exists, let data: Data = try? path.read(),
             let existingPlist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any], NSDictionary(dictionary: plist).isEqual(to: existingPlist) {
             // file is the same
