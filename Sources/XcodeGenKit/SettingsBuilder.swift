@@ -60,6 +60,12 @@ extension Project {
             buildSettings += SettingsPresetFile.platform(platform).getBuildSettings()
             buildSettings += SettingsPresetFile.product(target.type).getBuildSettings()
             buildSettings += SettingsPresetFile.productPlatform(target.type, platform).getBuildSettings()
+
+            // Prevent the iOS device family preset from overwriting the project settings.
+            // Other platforms only support one device family, so they keep the preset
+            if platform == .iOS, getBuildSettings(settings: settings, config: config)["TARGETED_DEVICE_FAMILY"] != nil {
+                buildSettings.removeValue(forKey: "TARGETED_DEVICE_FAMILY")
+            }
             
             if target.platform == .auto {
                 // this fix is necessary because the platform preset overrides the original value

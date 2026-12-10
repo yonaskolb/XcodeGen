@@ -238,6 +238,91 @@ class ProjectGeneratorTests: XCTestCase {
                 buildSettings = project.getProjectBuildSettings(config: project.configs.first!)
                 try expect(buildSettings["SDKROOT"]).beNil()
             }
+
+            $0.it("lets project settings set the device family of iOS targets") {
+                let target = Target(name: "App", type: .application, platform: .iOS)
+                let project = Project(name: "test", targets: [target], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
+
+                let pbxProj = try project.generatePbxProj()
+                let projectConfig = try unwrap(pbxProj.projects.first?.buildConfigurationList?.buildConfigurations.first)
+                let targetConfig = try unwrap(pbxProj.nativeTargets.first?.buildConfigurationList?.buildConfigurations.first)
+                try expect(projectConfig.buildSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "1"
+                try expect(targetConfig.buildSettings["TARGETED_DEVICE_FAMILY"]).beNil()
+
+                for config in project.configs {
+                    try expect(project.getCombinedBuildSetting("TARGETED_DEVICE_FAMILY", target: target, config: config)?.stringValue) == "1"
+                }
+            }
+
+            $0.it("lets project config settings set the device family of iOS targets") {
+                let target = Target(name: "App", type: .application, platform: .iOS)
+                let project = Project(name: "test", targets: [target], settings: Settings(configSettings: ["Debug": ["TARGETED_DEVICE_FAMILY": "1"]]))
+
+                let debugSettings = project.getTargetBuildSettings(target: target, config: try unwrap(project.getConfig("Debug")))
+                let releaseSettings = project.getTargetBuildSettings(target: target, config: try unwrap(project.getConfig("Release")))
+                try expect(debugSettings["TARGETED_DEVICE_FAMILY"]).beNil()
+                try expect(releaseSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "1,2"
+            }
+
+            $0.it("keeps the target device family over the project device family") {
+                let target = Target(name: "App", type: .application, platform: .iOS, settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "2"]))
+                let project = Project(name: "test", targets: [target], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
+
+                let buildSettings = project.getTargetBuildSettings(target: target, config: project.configs[0])
+                try expect(buildSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "2"
+            }
+
+            $0.it("keeps the supportedDestinations device family over the project device family") {
+                let target = Target(name: "App", type: .application, platform: .auto, supportedDestinations: [.iOS, .tvOS])
+                let project = Project(name: "test", targets: [target], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
+
+                let buildSettings = project.getTargetBuildSettings(target: target, config: project.configs[0])
+                try expect(buildSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "1,2,3"
+            }
+
+            $0.it("keeps the device family preset of other platforms over the project device family") {
+                let watchApp = Target(name: "WatchApp", type: .application, platform: .watchOS)
+                let tvApp = Target(name: "TVApp", type: .application, platform: .tvOS)
+                let project = Project(name: "test", targets: [watchApp, tvApp], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
+
+                let config = project.configs[0]
+                try expect(project.getTargetBuildSettings(target: watchApp, config: config)["TARGETED_DEVICE_FAMILY"]?.stringValue) == "4"
+                try expect(project.getTargetBuildSettings(target: tvApp, config: config)["TARGETED_DEVICE_FAMILY"]?.stringValue) == "3"
+            }
+
+            $0.it("keeps the SDKROOT and runpath presets over project settings") {
+                let iOSApp = Target(name: "App", type: .application, platform: .iOS)
+                let macApp = Target(name: "MacApp", type: .application, platform: .macOS)
+                let project = Project(
+                    name: "test",
+                    targets: [iOSApp, macApp],
+                    settings: Settings(buildSettings: [
+                        "SDKROOT": "iphoneos",
+                        "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Libraries"],
+                    ])
+                )
+
+                let config = project.configs[0]
+                // the preset adds to the project runpaths through $(inherited)
+                try expect(project.getTargetBuildSettings(target: iOSApp, config: config)["LD_RUNPATH_SEARCH_PATHS"]?.arrayValue) == ["$(inherited)", "@executable_path/Frameworks"]
+                try expect(project.getTargetBuildSettings(target: macApp, config: config)["SDKROOT"]?.stringValue) == "macosx"
+            }
+
+            $0.it("removes setting presets that a project xcconfig file sets") {
+                let basePath = try Path.uniqueTemporary()
+                defer { try? basePath.delete() }
+                try (basePath + "Debug.xcconfig").write("TARGETED_DEVICE_FAMILY = 2\nCODE_SIGN_IDENTITY = Apple Development\n")
+
+                let target = Target(name: "App", type: .application, platform: .iOS)
+                let project = Project(basePath: basePath, name: "test", targets: [target], configFiles: ["Debug": "Debug.xcconfig"])
+
+                let debugSettings = project.getTargetBuildSettings(target: target, config: try unwrap(project.getConfig("Debug")))
+                let releaseSettings = project.getTargetBuildSettings(target: target, config: try unwrap(project.getConfig("Release")))
+                try expect(debugSettings["TARGETED_DEVICE_FAMILY"]).beNil()
+                try expect(debugSettings["CODE_SIGN_IDENTITY"]).beNil()
+                try expect(releaseSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "1,2"
+                try expect(releaseSettings["CODE_SIGN_IDENTITY"]?.stringValue) == "iPhone Developer"
+            }
         }
     }
 
