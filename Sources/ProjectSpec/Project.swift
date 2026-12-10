@@ -306,6 +306,34 @@ extension Project {
         }
         return files
     }
+
+    /// Every config file that the project or its targets use, with the files they `#include`.
+    /// The settings in these files change the generated settings, so the cache has to notice edits to them
+    var allConfigFiles: [Path] {
+        var rootPaths = configFilePaths
+        rootPaths.append(contentsOf: aggregateTargets.flatMap(\.configFilePaths))
+        rootPaths.append(contentsOf: targets.flatMap(\.configFilePaths))
+
+        var visited = Set<Path>()
+        var files: [Path] = []
+        func visit(_ path: Path) {
+            let path = path.isAbsolute ? path : basePath + path
+            guard visited.insert(path).inserted else { return }
+            files.append(path)
+            guard let content: String = try? path.read() else { return }
+            for line in content.components(separatedBy: "\n") {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard trimmed.lowercased().hasPrefix("#include"),
+                    let start = trimmed.firstIndex(of: "\""),
+                    let end = trimmed.lastIndex(of: "\""),
+                    start < end else { continue }
+                let include = Path(String(trimmed[trimmed.index(after: start)..<end]))
+                visit(include.isAbsolute ? include : path.parent() + include)
+            }
+        }
+        rootPaths.forEach(visit)
+        return files
+    }
 }
 
 extension SourceType {
@@ -322,7 +350,7 @@ extension SourceType {
 
 extension BuildSettingsContainer {
 
-    fileprivate var configFilePaths: [Path] {
+    var configFilePaths: [Path] {
         configFiles.values.map { Path($0) }
     }
 }
