@@ -881,7 +881,7 @@ class SourceGenerator {
         if hasCustomParent {
             createParentGroups(customParentGroups, for: sourceReference)
             if type != .folder {
-                try makePathRelative(for: sourceReference, at: path)
+                try makePathRelative(for: sourceReference, at: path, name: targetSource.name)
             }
         } else if createIntermediateGroups {
             createIntermediaGroups(for: sourceReference, at: sourcePath)
@@ -975,8 +975,8 @@ class SourceGenerator {
         }
     }
 
-    // Make the fileElement path and name relative to its parents aggregated paths
-    private func makePathRelative(for fileElement: PBXFileElement, at path: Path) throws {
+    // Make the fileElement path and name relative to its parents aggregated paths, keeping a custom name if there is one
+    private func makePathRelative(for fileElement: PBXFileElement, at path: Path, name: String? = nil) throws {
         // Elements anchored to SOURCE_ROOT must keep their path relative to SOURCE_ROOT, not parent groups.
         guard fileElement.sourceTree != .sourceRoot else { return }
 
@@ -1000,7 +1000,7 @@ class SourceGenerator {
 
         if relativePathString != fileElement.path {
             fileElement.path = relativePathString
-            fileElement.name = relativePath.lastComponent
+            fileElement.name = name ?? relativePath.lastComponent
         }
     }
 
