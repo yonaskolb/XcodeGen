@@ -43,6 +43,16 @@ public class FileWriter {
             }
         }
     }
+    
+    public func writeMarkdownRendererPlist() throws {
+        let path = project.defaultProjectPath + ".xcodesamplecode.plist"
+        try writePlist([:], path: path.string)
+    }
+
+    public func deleteMarkdownRendererPlist() throws {
+        let path = project.defaultProjectPath + ".xcodesamplecode.plist"
+        try path.delete()
+    }
 
     /// The files that generation writes: the project file and every target's Info.plist and entitlements
     public func outputPaths(projectPath: Path? = nil) -> [Path] {
