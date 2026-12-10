@@ -7,6 +7,7 @@
 - Fix nested synced folders showing their full path, such as `Apps/MyApp-iOS`, in the project navigator when `createIntermediateGroups` is off. They now show just the folder name #1683 @gregyoung14
 - Fix `type: folder` sources getting a broken path when they use a custom `group` or the project is generated into a different directory #1684 @gregyoung14
 - Fix `xcodegen generate --use-cache` reporting that nothing changed and leaving generated Info.plist and entitlements files missing after they were deleted. A cache hit now also requires every generated file to exist, and the log names any that are missing #1680 @kremnyi
+- Fix a source's name being ignored when it also sets a group. The source now shows its custom name inside that group #1685 @nu11waredev
 
 ### Internal
 - Update ArtifactBundleGen to 0.0.9, which supports the Swift 6.4 build folder and fails instead of producing an empty bundle. `make archive` now passes the build path directly instead of symlinking a fake build folder #1675 @yonaskolb
