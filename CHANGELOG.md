@@ -2,6 +2,8 @@
 
 ## Next Version
 
+## 2.49.1
+
 ### Fixed
 - Fix scheme build targets given a single build type string, such as `MyAppTests: test`, being enabled for all build types. They are now enabled only for that build type. As a single string, `testing` still enables test and analyze, and `indexing` enables test, analyze and archive #1677 @nu11waredev
 - Fix nested synced folders showing their full path, such as `Apps/MyApp-iOS`, in the project navigator when `createIntermediateGroups` is off. They now show just the folder name #1683 @gregyoung14
