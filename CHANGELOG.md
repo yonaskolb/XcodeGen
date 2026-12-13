@@ -2,6 +2,9 @@
 
 ## Next Version
 
+### Fixed
+- Fix `xcodegen generate --use-cache` keeping an outdated project after an xcconfig file, or a file it `#include`s, was edited. The cache now also tracks the contents of every config file #1686 @kremnyi
+
 ## 2.49.1
 
 ### Fixed
