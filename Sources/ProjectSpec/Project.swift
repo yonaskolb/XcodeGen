@@ -318,15 +318,15 @@ extension Project {
         var files: [Path] = []
         func visit(_ path: Path) {
             let path = path.isAbsolute ? path : basePath + path
-            guard visited.insert(path).inserted else { return }
+            // normalize so that the same file spelled with `..` can't loop forever on an include cycle
+            guard visited.insert(path.normalize()).inserted else { return }
             files.append(path)
             guard let content: String = try? path.read() else { return }
             for line in content.components(separatedBy: "\n") {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 guard trimmed.lowercased().hasPrefix("#include"),
                     let start = trimmed.firstIndex(of: "\""),
-                    let end = trimmed.lastIndex(of: "\""),
-                    start < end else { continue }
+                    let end = trimmed[trimmed.index(after: start)...].firstIndex(of: "\"") else { continue }
                 let include = Path(String(trimmed[trimmed.index(after: start)..<end]))
                 visit(include.isAbsolute ? include : path.parent() + include)
             }
