@@ -15,6 +15,16 @@ public class CacheFile {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             .joined(separator: "\n")
 
+        // the settings in config files change the generated build settings, so their content has to be part of the cache
+        let configFiles = project.allConfigFiles
+            .map { path -> String in
+                let relativePath = ((try? path.relativePath(from: project.basePath)) ?? path).string
+                let content: String = (try? path.read()) ?? ""
+                return "\(relativePath) \(content.md5)"
+            }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .joined(separator: "\n")
+
         let data = try JSONSerialization.data(withJSONObject: projectDictionary, options: [.sortedKeys, .prettyPrinted])
         let spec = String(data: data, encoding: .utf8)!
 
@@ -26,7 +36,10 @@ public class CacheFile {
         \(spec)
 
         # FILES
-        \(files)"
+        \(files)
+
+        # CONFIG FILES
+        \(configFiles)"
 
         """
     }

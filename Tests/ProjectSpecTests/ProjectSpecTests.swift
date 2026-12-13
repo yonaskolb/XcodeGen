@@ -717,6 +717,50 @@ class ProjectSpecTests: XCTestCase {
         }
     }
 
+    func testCacheFileTracksConfigFileContent() {
+        describe {
+            let directoryPath = Path(components: [NSTemporaryDirectory(), ProcessInfo.processInfo.globallyUniqueString])
+
+            $0.after {
+                try? directoryPath.delete()
+            }
+
+            $0.it("changes when a config file or a file it includes changes") {
+                try directoryPath.mkpath()
+                try (directoryPath + "project.yml").write("""
+                name: Test
+                configFiles:
+                  Debug: Debug.xcconfig
+                targets:
+                  App:
+                    type: application
+                    platform: iOS
+                    configFiles:
+                      Release: Release.xcconfig
+                """)
+                try (directoryPath + "Debug.xcconfig").write("#include \"Shared.xcconfig\"\nFOO = 1\n")
+                try (directoryPath + "Shared.xcconfig").write("BAR = 1\n")
+                try (directoryPath + "Release.xcconfig").write("FOO = 1\n")
+
+                func cacheString() throws -> String {
+                    let loader = SpecLoader(version: try Version("1.0.0"))
+                    _ = try loader.loadProject(path: directoryPath + "project.yml")
+                    return try unwrap(loader.generateCacheFile()).string
+                }
+
+                let original = try cacheString()
+                try expect(try cacheString()) == original
+
+                try (directoryPath + "Release.xcconfig").write("TARGETED_DEVICE_FAMILY = 1\n")
+                let releaseChanged = try cacheString()
+                try expect(releaseChanged) != original
+
+                try (directoryPath + "Shared.xcconfig").write("BAR = 2\n")
+                try expect(try cacheString()) != releaseChanged
+            }
+        }
+    }
+
     func testDefaultExcludedFiles() {
         describe {
             $0.it("matches default excluded file names and extensions") {
