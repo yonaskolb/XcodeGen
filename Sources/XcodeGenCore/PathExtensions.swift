@@ -13,7 +13,9 @@ extension Path {
     public func simplifyingParentDirectoryReferences() -> Path {
         if !string.contains("..") { // Skip simplifying if its already simple
             var string = self.string
-            while string.hasSuffix(Path.separator) { // Remove all trailing path separators
+            // Remove all trailing path separators, but keep the root separator so that
+            // an absolute root path ("/") doesn't collapse into an empty (relative) path.
+            while string.hasSuffix(Path.separator), string != Path.separator {
                 string.removeLast()
             }
             return Path(String(string))

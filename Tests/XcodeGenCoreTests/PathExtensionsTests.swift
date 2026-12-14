@@ -56,6 +56,19 @@ class PathExtensionsTests: XCTestCase {
                 try expect(relativePath(to: "b/c", from: "b/..")) == "b/c"
             }
 
+            $0.it("resolves paths relative to the filesystem root") {
+                try expect(relativePath(to: "/a", from: "/")) == "a"
+                try expect(relativePath(to: "/a/b", from: "/")) == "a/b"
+                try expect(relativePath(to: "/", from: "/a")) == ".."
+            }
+
+            $0.it("keeps the root separator when simplifying") {
+                try expect(Path("/").simplifyingParentDirectoryReferences().string) == "/"
+                try expect(Path("//").simplifyingParentDirectoryReferences().string) == "/"
+                try expect(Path("/a/").simplifyingParentDirectoryReferences().string) == "/a"
+                try expect(Path("a/").simplifyingParentDirectoryReferences().string) == "a"
+            }
+
             $0.it("throws when given unresolvable paths") {
                 try expect(relativePath(to: "/", from: ".")).toThrow()
                 try expect(relativePath(to: ".", from: "/")).toThrow()
