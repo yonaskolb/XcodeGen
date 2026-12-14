@@ -4,6 +4,7 @@
 
 ### Fixed
 - Fix `xcodegen generate --use-cache` keeping an outdated project after an xcconfig file, or a file it `#include`s, was edited. The cache now also tracks the contents of every config file #1686 @kremnyi
+- Fix paths relative to the filesystem root being resolved incorrectly, for example `/a` relative to `/` giving `/a` instead of `a`, because the root path `/` was simplified to an empty path #1687 @amalsaidov
 
 ## 2.49.1
 
