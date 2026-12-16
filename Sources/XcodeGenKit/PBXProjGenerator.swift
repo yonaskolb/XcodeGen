@@ -1666,9 +1666,15 @@ public class PBXProjGenerator {
                     if !isInExtension {
                         addDependency(dependency)
                     }
-                case .framework, .carthage, .package:
+                case .framework, .carthage:
                     if isTopLevel || dependency.embed != true {
                         addDependency(dependency)
+                    }
+                case .package:
+                    // Packages keep linking transitively: with `link: false` the top level target would
+                    // drop the product rather than embed it, and only an explicit `embed: true` embeds it
+                    if isTopLevel || dependency.embed != true {
+                        dependencies[dependency.uniqueID] = dependency
                     }
                 case .target:
                     let dependencyTargetReference = try! TargetReference(dependency.reference)

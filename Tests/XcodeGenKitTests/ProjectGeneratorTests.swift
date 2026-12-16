@@ -1193,6 +1193,38 @@ class ProjectGeneratorTests: XCTestCase {
                 ]
             }
 
+            $0.it("keeps linking swift packages of app extensions transitively") {
+                // Packages keep the old behaviour: with `link: false` the app would drop the product
+                // and only embed it with an explicit `embed: true`
+                let app = Target(
+                    name: "App",
+                    type: .application,
+                    platform: .iOS,
+                    dependencies: [
+                        Dependency(type: .target, reference: "AppExtension"),
+                    ]
+                )
+                let appExtension = Target(
+                    name: "AppExtension",
+                    type: .appExtension,
+                    platform: .iOS,
+                    dependencies: [
+                        Dependency(type: .package(products: ["RxSwift"]), reference: "RxSwift"),
+                    ]
+                )
+
+                let project = Project(
+                    name: "test",
+                    targets: [app, appExtension],
+                    packages: ["RxSwift": .remote(url: "https://github.com/ReactiveX/RxSwift", versionRequirement: .exact("6.0.0"))],
+                    options: SpecOptions(transitivelyLinkDependencies: true)
+                )
+                let pbxProject = try project.generatePbxProj(specValidate: false)
+
+                let appTarget = try unwrap(pbxProject.nativeTargets.first(where: { $0.name == app.name }))
+                try expect(appTarget.packageProductDependencies?.map(\.productName)) == ["RxSwift"]
+            }
+
             $0.it("copies files only on install in the Embed Frameworks step") {
                 let app = Target(
                     name: "App",
