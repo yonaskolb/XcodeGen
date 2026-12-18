@@ -215,6 +215,14 @@ class SourceGenerator {
             return getFileReference(path: path, inPath: basePath, sourceTree: .sourceRoot)
         }
 
+        if createIntermediateGroups && parentPath == project.basePath {
+            let fileReference = getFileReference(path: path, inPath: basePath)
+            if parentGroupByElement[ObjectIdentifier(fileReference)] == nil {
+                rootGroups.insert(fileReference)
+            }
+            return fileReference
+        }
+
         let fileReference = getFileReference(path: path, inPath: parentPath)
 
         let parentGroup = getGroup(
