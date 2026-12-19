@@ -206,7 +206,7 @@ targets:
 ```
 
 # Build Tool Plug-ins
-XCodeGen supports working with [Swift Package Plug-ins](https://github.com/apple/swift-package-manager/blob/main/Documentation/Plugins.md#using-a-package-plugin).
+XCodeGen supports working with [Swift Package Plug-ins](https://github.com/swiftlang/swift-package-manager/blob/main/Sources/PackageManagerDocs/Documentation.docc/Plugins.md).
 
 To use plugins, you need to specify in your target which plugin you want to connect, and don't forget to connect the package to target.
 
