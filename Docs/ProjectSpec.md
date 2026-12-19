@@ -452,7 +452,7 @@ This will provide default build settings for a certain product type. It can be a
 - `driver-extension`
 - `system-extension`
 - `xpc-service`
-- ``""`` (used for legacy targets)
+- ``""`` (only for legacy targets, which also need [legacy](#legacy-target))
 
 ### Platform
 
