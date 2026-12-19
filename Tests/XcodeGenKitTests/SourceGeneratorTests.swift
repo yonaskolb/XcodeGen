@@ -1111,6 +1111,22 @@ class SourceGeneratorTests: XCTestCase {
                 try expectSingleParents(pbxProj)
             }
 
+            $0.it("keeps root config files in the main group with intermediate groups enabled") {
+                _ = try createFile(at: "Debug.xcconfig", content: "")
+                let target = Target(name: "App", type: .application, platform: .iOS, configFiles: ["Debug": "Debug.xcconfig"])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target], options: .init(createIntermediateGroups: true))
+
+                for (output, path) in [(directoryPath, "Debug.xcconfig"), (directoryPath + "Build", "../Debug.xcconfig")] {
+                    let pbxProj = try PBXProjGenerator(project: project, projectDirectory: output).generate()
+                    let mainGroup = try pbxProj.getMainGroup()
+                    let config = try unwrap(pbxProj.nativeTargets.first?.buildConfigurationList?.buildConfigurations.first { $0.name == "Debug" })
+                    let reference = try unwrap(config.baseConfiguration)
+                    try expect(mainGroup.children.contains { $0 === reference }) == true
+                    try expect(reference.path) == path
+                    try expectSingleParents(pbxProj)
+                }
+            }
+
             $0.it("does not create duplicate group for configFiles inside synced folder") {
                 let directories = """
                 Sources:
