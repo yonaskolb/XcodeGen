@@ -6,6 +6,54 @@ import TestSupport
 
 class FileWriterTests: XCTestCase {
 
+    func testMissingSharedSchemes() throws {
+        let basePath = try Path.processUniqueTemporary() + "MissingSchemes"
+        try basePath.mkpath()
+        defer { try? basePath.delete() }
+
+        let spec = basePath + "project.yml"
+        try spec.write("""
+        name: Sample
+        configs:
+          Dev Debug: debug
+          Dev Release: release
+        targets:
+          App:
+            type: application
+            platform: iOS
+            scheme:
+              configVariants: [Dev]
+          Library:
+            type: framework
+            platform: iOS
+            scheme: {}
+        schemes:
+          Release:
+            build:
+              targets:
+                App: all
+          Local:
+            management:
+              shared: false
+            build:
+              targets:
+                App: all
+        """)
+        let project = try Project(path: spec)
+        let writer = FileWriter(project: project)
+        let path = basePath + "Output.xcodeproj"
+        let xcodeProject = try ProjectGenerator(project: project).generateXcodeProject(userName: "someUser")
+        try writer.writeXcodeProject(xcodeProject, to: path)
+        XCTAssertEqual(writer.missingOutputs(projectPath: path), [])
+
+        for name in ["App Dev", "Library", "Release"] {
+            let scheme = path + "xcshareddata/xcschemes/\(name).xcscheme"
+            try scheme.delete()
+            XCTAssertEqual(writer.missingOutputs(projectPath: path), [scheme])
+            try writer.writeXcodeProject(xcodeProject, to: path)
+        }
+    }
+
     func testMissingOutputs() throws {
         let basePath = try Path.processUniqueTemporary() + "FileWriterMissingOutputs"
         try? basePath.delete()
