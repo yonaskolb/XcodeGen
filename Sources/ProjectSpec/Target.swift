@@ -395,6 +395,10 @@ extension Target: NamedJSONDictionaryConvertible {
         buildRules = jsonDictionary.json(atKeyPath: "buildRules") ?? []
         scheme = jsonDictionary.json(atKeyPath: "scheme")
         legacy = jsonDictionary.json(atKeyPath: "legacy")
+        // An empty type is only valid for legacy targets. Xcode can't open any other target without a product type.
+        if type == .none, legacy == nil {
+            throw SpecParsingError.missingTargetType(resolvedName)
+        }
         attributes = jsonDictionary.json(atKeyPath: "attributes") ?? [:]
         onlyCopyFilesOnInstall = jsonDictionary.json(atKeyPath: "onlyCopyFilesOnInstall") ?? false
         putResourcesBeforeSourcesBuildPhase = jsonDictionary.json(atKeyPath: "putResourcesBeforeSourcesBuildPhase") ?? false

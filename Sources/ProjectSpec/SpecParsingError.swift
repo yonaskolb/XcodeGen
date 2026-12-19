@@ -2,6 +2,7 @@ import Foundation
 
 public enum SpecParsingError: Error, CustomStringConvertible {
     case unknownTargetType(String)
+    case missingTargetType(String)
     case unknownTargetPlatform(String)
     case invalidDependency([String: Any])
     case unknownPackageRequirement([String: Any])
@@ -21,6 +22,8 @@ public enum SpecParsingError: Error, CustomStringConvertible {
         switch self {
         case let .unknownTargetType(type):
             return "Unknown Target type: \(type)"
+        case let .missingTargetType(target):
+            return "Missing Target type: \(target) needs a type, or a legacy toolPath to be a legacy target"
         case let .unknownTargetPlatform(platform):
             return "Unknown Target platform: \(platform)"
         case let .invalidDependency(dependency):

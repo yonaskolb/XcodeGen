@@ -601,6 +601,23 @@ class SpecLoadingTests: XCTestCase {
                 try expectTargetError(target, .unknownTargetType(invalid))
             }
 
+            $0.it("fails with an empty or missing product type outside of legacy targets") {
+                var target = validTarget
+                target["type"] = ""
+                try expectTargetError(target, .missingTargetType("test"))
+                target["type"] = nil
+                try expectTargetError(target, .missingTargetType("test"))
+            }
+
+            $0.it("parses legacy targets with an empty product type") {
+                var target = validTarget
+                target["type"] = ""
+                target["legacy"] = ["toolPath": "/usr/bin/true"]
+                let parsedTarget = try Target(name: "test", jsonDictionary: target)
+                try expect(parsedTarget.type) == PBXProductType.none
+                try expect(parsedTarget.isLegacy) == true
+            }
+
             $0.it("fails with invalid dependency") {
                 var target = validTarget
                 target["dependencies"] = [[invalid: "name"]]
@@ -930,6 +947,25 @@ class SpecLoadingTests: XCTestCase {
                 try expect(target.sources) == ["replacedSource", "templateSource", "Sources/Framework", "targetSource"] // merges array in order and replace ${target_name}
                 try expect(target.configFiles["debug"]) == "Configs/Framework/debug.xcconfig" // replaces $target_name
                 try expect(target.configFiles["release"]) == "Configs/Framework/release.xcconfig" // replaces ${target_name}
+            }
+
+            $0.it("parses product types and legacy targets from target templates") {
+                let project = try getProjectSpec([
+                    "targets": [
+                        "Framework": ["templates": ["Framework"]],
+                        "Legacy": ["platform": "iOS", "templates": ["Legacy"]],
+                    ],
+                    "targetTemplates": [
+                        "Framework": ["type": "framework", "platform": "iOS"],
+                        "Legacy": ["legacy": ["toolPath": "/usr/bin/true"]],
+                    ],
+                ])
+
+                let framework = try unwrap(project.getTarget("Framework"))
+                try expect(framework.type) == .framework
+                let legacy = try unwrap(project.getTarget("Legacy"))
+                try expect(legacy.type) == PBXProductType.none
+                try expect(legacy.isLegacy) == true
             }
 
             $0.it("parses nested target templates") {
