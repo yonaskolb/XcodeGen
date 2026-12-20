@@ -753,6 +753,30 @@ class SourceGeneratorTests: XCTestCase {
                 try expect(exceptions.contains("included.swift")) == false
             }
 
+            $0.it("does not treat files whose names only start with an included name as included in synced folders") {
+                let directories = """
+                Sources:
+                  - Foo.m
+                  - Foo.mm
+                """
+                try createDirectories(directories)
+
+                let source = TargetSource(path: "Sources", includes: ["Foo.mm"], type: .syncedFolder)
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: [source])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target])
+
+                let pbxProj = try project.generatePbxProj()
+                let syncedFolders = try pbxProj.getMainGroup().children.compactMap { $0 as? PBXFileSystemSynchronizedRootGroup }
+                let syncedFolder = try unwrap(syncedFolders.first)
+
+                let exceptionSets = syncedFolder.exceptions?.compactMap { $0 as? PBXFileSystemSynchronizedBuildFileExceptionSet }
+                let exceptionSet = try unwrap(exceptionSets?.first)
+                let exceptions = try unwrap(exceptionSet.membershipExceptions)
+
+                try expect(exceptions.contains("Foo.m")) == true
+                try expect(exceptions.contains("Foo.mm")) == false
+            }
+
             $0.it("adds destinationFilters as platform filters for synced folder files") {
                 let directories = """
                 Sources:
@@ -2352,6 +2376,40 @@ class SourceGeneratorTests: XCTestCase {
                 try pbxProj.expectFileMissing(paths: ["Sources", "file3.swift"])
                 try pbxProj.expectFileMissing(paths: ["Sources", "group2", "file.swift"])
                 try pbxProj.expectFileMissing(paths: ["Sources", "group", "file.swift"])
+            }
+
+            $0.it("does not include files whose names only start with an included name") {
+                let directories = """
+                Sources:
+                  - Foo.m
+                  - Foo.mm
+                  - Foo.h
+                  - Foo.hpp
+                  - Bar:
+                    - a.swift
+                  - BarExtra:
+                    - b.swift
+                """
+                try createDirectories(directories)
+
+                let includes = [
+                    "Foo.mm",
+                    "Foo.hpp",
+                    "BarExtra",
+                ]
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: [TargetSource(path: "Sources", includes: includes)])
+
+                let options = SpecOptions(createIntermediateGroups: true, generateEmptyDirectories: true)
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target], options: options)
+                let pbxProj = try project.generatePbxProj()
+
+                try pbxProj.expectFile(paths: ["Sources", "Foo.mm"])
+                try pbxProj.expectFile(paths: ["Sources", "Foo.hpp"])
+                try pbxProj.expectFile(paths: ["Sources", "BarExtra", "b.swift"])
+                try pbxProj.expectFileMissing(paths: ["Sources", "Foo.m"])
+                try pbxProj.expectFileMissing(paths: ["Sources", "Foo.h"])
+                try pbxProj.expectFileMissing(paths: ["Sources", "Bar", "a.swift"])
             }
 
             $0.it("handles includes with no matches correctly") {

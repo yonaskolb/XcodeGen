@@ -551,9 +551,17 @@ class SourceGenerator {
     }
     
     private func _isIncludedPathSorted(_ path: Path, sortedPaths: SortedArray<Path>) -> Bool {
-        guard let idx = sortedPaths.firstIndex(where: { $0 >= path }) else { return false }
-        let foundPath = sortedPaths.value[idx]
-        return foundPath.description.hasPrefix(path.description)
+        // Match the path itself, or a path inside it. A plain string prefix is not enough:
+        // `Foo.m` is a prefix of `Foo.mm`, and `Foo` is a prefix of `FooBar/a.swift`.
+        let pathString = path.string
+        if let idx = sortedPaths.firstIndex(where: { $0.string >= pathString }),
+            sortedPaths.value[idx].string == pathString
+        {
+            return true
+        }
+        let directoryPrefix = pathString.hasSuffix("/") ? pathString : pathString + "/"
+        guard let idx = sortedPaths.firstIndex(where: { $0.string >= directoryPrefix }) else { return false }
+        return sortedPaths.value[idx].string.hasPrefix(directoryPrefix)
     }
 
 
