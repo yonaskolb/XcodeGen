@@ -1088,7 +1088,7 @@ Scheme run scripts added via **preActions** or **postActions**. They run before 
 A multiline script can be written using the various YAML multiline methods, for example with `|`. See [Build Script](#build-script).
 
 ### Run Action
-- [ ] **executable**: **String** - the name of the target to launch as an executable. Defaults to the first runnable build target in the scheme, or the first build target if a runnable build target is not found
+- [ ] **executable**: **String** - the name of the target to launch as an executable. Targets in referenced projects can be specified as `ProjectName/TargetName`, like build targets. Defaults to the first runnable build target in the scheme, or the first build target if a runnable build target is not found
 - [ ] **customLLDBInit**: **String** - the absolute path to the custom `.lldbinit` file
 - [ ] **customWorkingDirectory**: **String** - a path to use as the working directory when launching the executable.
 
