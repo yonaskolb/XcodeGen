@@ -559,7 +559,7 @@ class SourceGenerator {
         {
             return true
         }
-        let directoryPrefix = pathString.hasSuffix("/") ? pathString : pathString + "/"
+        let directoryPrefix = pathString + "/"
         guard let idx = sortedPaths.firstIndex(where: { $0.string >= directoryPrefix }) else { return false }
         return sortedPaths.value[idx].string.hasPrefix(directoryPrefix)
     }
