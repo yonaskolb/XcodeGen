@@ -30,3 +30,12 @@ extension GroupOrdering: JSONObjectConvertible {
     }
 
 }
+
+extension GroupOrdering: JSONEncodable {
+    public func toJSONValue() -> Any {
+        [
+            "pattern": pattern,
+            "order": order,
+        ] as [String: Any]
+    }
+}

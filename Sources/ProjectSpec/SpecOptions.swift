@@ -202,7 +202,9 @@ extension SpecOptions: JSONEncodable {
             "localPackagesGroup": localPackagesGroup,
             "preGenCommand": preGenCommand,
             "postGenCommand": postGenCommand,
-            "fileTypes": fileTypes.mapValues { $0.toJSONValue() }
+            "fileTypes": fileTypes.mapValues { $0.toJSONValue() },
+            "groupOrdering": groupOrdering.map { $0.toJSONValue() },
+            "defaultSourceDirectoryType": defaultSourceDirectoryType?.rawValue,
         ]
 
         if settingPresets != SpecOptions.settingPresetsDefault {

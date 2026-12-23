@@ -109,4 +109,12 @@ extension TestableTargetReference: JSONEncodable {
         }
         return dictionary
     }
+
+    /// The short string form, except for package targets which would be read back as project targets
+    func toJSONReference() -> Any {
+        if case .package = location {
+            return toJSONValue()
+        }
+        return reference
+    }
 }
