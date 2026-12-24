@@ -144,6 +144,7 @@ extension TargetSource: JSONEncodable {
             "type": type?.rawValue,
             "buildPhase": buildPhase?.toJSONValue(),
             "createIntermediateGroups": createIntermediateGroups,
+            "attributes": attributes,
             "resourceTags": resourceTags,
             "path": path,
             "inferDestinationFiltersByPath": inferDestinationFiltersByPath,

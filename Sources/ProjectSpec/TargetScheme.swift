@@ -134,7 +134,7 @@ extension TargetScheme: JSONEncodable {
     public func toJSONValue() -> Any {
         var dict: [String: Any] = [
             "configVariants": configVariants,
-            "coverageTargets": coverageTargets.map { $0.reference },
+            "coverageTargets": coverageTargets.map { $0.toJSONReference() },
             "commandLineArguments": commandLineArguments,
             "testTargets": testTargets.map { $0.toJSONValue() },
             "testPlans": testPlans.map { $0.toJSONValue() },

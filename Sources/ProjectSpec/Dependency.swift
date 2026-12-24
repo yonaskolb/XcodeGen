@@ -180,6 +180,9 @@ extension Dependency: JSONEncodable {
         if weakLink != Dependency.weakLinkDefault {
             dict["weak"] = weakLink
         }
+        if platformFilter != Dependency.platformFilterDefault {
+            dict["platformFilter"] = platformFilter.rawValue
+        }
 
         switch type {
         case .target:
@@ -192,10 +195,16 @@ extension Dependency: JSONEncodable {
                 dict["findFrameworks"] = findFrameworks
             }
             dict["linkType"] = linkType.rawValue
-        case .sdk:
+        case .sdk(let root):
             dict["sdk"] = reference
-        case .package:
+            if let root = root {
+                dict["root"] = root
+            }
+        case .package(let products):
             dict["package"] = reference
+            if !products.isEmpty {
+                dict["products"] = products
+            }
         case .bundle:
             dict["bundle"] = reference
         }
