@@ -337,7 +337,7 @@ Settings correspond to `Build Settings` tab in Xcode. To display Setting Names i
 Settings can either be a simple map of `Build Settings` `[String:String]`, or can be more advanced with the following properties:
 
 - [ ] **groups**: **[String]** - List of [Setting Groups](#setting-groups) to include and merge
-- [ ] **configs**: **[String:[Settings](#settings)]** - Mapping of config name to a settings spec. These settings will only be applied for that config. Each key will be matched to any configs that contain the key and is case insensitive. So if you had `Staging Debug` and `Staging Release`, you could apply settings to both of them using `staging`. However if a config name is an exact match to a config it won't be applied to any others. eg `Release` will be applied to config `Release` but not `Staging Release`
+- [ ] **configs**: **[String:[Settings](#settings)]** - Mapping of config name to a settings spec. These settings will only be applied for that config. Each key will be matched to any configs that contain the key and is case insensitive. So if you had `Staging Debug` and `Staging Release`, you could apply settings to both of them using `staging`. However if a config name is an exact match to a config it won't be applied to any others. eg `Release` will be applied to config `Release` but not `Staging Release`. If several keys match a config and set the same build setting, the longest key wins
 - [ ] **base**: **[String:String]** - Used to specify default settings that apply to any config
 
 ```yaml

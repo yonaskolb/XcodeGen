@@ -223,6 +223,32 @@ class ProjectGeneratorTests: XCTestCase {
                 try expect(buildSettings["SETTING3"]).beNil()
             }
 
+            $0.it("applies the most specific config settings last") {
+                // Dictionary order is random for each run, many names make sure a wrong order shows
+                for index in 0..<20 {
+                    let production = "Production\(index)"
+                    let project = Project(
+                        name: "test",
+                        configs: [
+                            Config(name: "\(production) China Release", type: .release),
+                            Config(name: "\(production) Release", type: .release),
+                        ],
+                        settings: Settings(configSettings: [
+                            "release": ["SETTING": "release"],
+                            production: ["SETTING": "production"],
+                            "\(production) China": ["SETTING": "china"],
+                            "\(production) Release": ["SETTING": "exact"],
+                        ])
+                    )
+
+                    var buildSettings = project.getProjectBuildSettings(config: project.configs[0])
+                    try expect(buildSettings["SETTING"]?.stringValue) == "china"
+
+                    buildSettings = project.getProjectBuildSettings(config: project.configs[1])
+                    try expect(buildSettings["SETTING"]?.stringValue) == "exact"
+                }
+            }
+
             $0.it("sets project SDKROOT if there is only a single platform") {
                 var project = Project(
                     name: "test",

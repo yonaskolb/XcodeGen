@@ -124,7 +124,9 @@ extension Project {
 
         buildSettings += settings.buildSettings
 
-        for (configVariant, settings) in settings.configSettings {
+        // Longer names are applied last, so the most specific match wins and an exact match always does
+        let configVariants = settings.configSettings.sorted { ($0.key.count, $0.key) < ($1.key.count, $1.key) }
+        for (configVariant, settings) in configVariants {
             let isPartialMatch = config.name.lowercased().contains(configVariant.lowercased())
             if isPartialMatch {
                 let exactConfig = getConfig(configVariant)
