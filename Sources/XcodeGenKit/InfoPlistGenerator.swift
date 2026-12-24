@@ -28,20 +28,20 @@ public class InfoPlistGenerator {
 
     public func generateProperties(for target: Target) -> [String: Any] {
         var targetInfoPlist = generateDefaultInfoPlist(for: target)
-        switch target.type {
-        case .uiTestBundle,
-             .unitTestBundle:
-            targetInfoPlist["CFBundlePackageType"] = "BNDL"
-        case .application,
-             .watch2App:
+        // Matches the PRODUCT_BUNDLE_PACKAGE_TYPE build setting that Xcode uses for each product type
+        switch target.type.fileExtension {
+        case "app":
             targetInfoPlist["CFBundlePackageType"] = "APPL"
-        case .framework:
+        case "framework":
             targetInfoPlist["CFBundlePackageType"] = "FMWK"
-        case .bundle:
+        case "bundle", "xctest":
             targetInfoPlist["CFBundlePackageType"] = "BNDL"
-        case .xpcService,
-             .appExtension:
+        case "appex", "xpc":
             targetInfoPlist["CFBundlePackageType"] = "XPC!"
+        case "systemextension":
+            targetInfoPlist["CFBundlePackageType"] = "SYSX"
+        case "dext":
+            targetInfoPlist["CFBundlePackageType"] = "DEXT"
         default: break
         }
         return targetInfoPlist
