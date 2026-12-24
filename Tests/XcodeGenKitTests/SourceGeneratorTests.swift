@@ -1556,6 +1556,24 @@ class SourceGeneratorTests: XCTestCase {
                 try pbxProj.expectFile(paths: ["Sources/A/E.bundle", "e.json"], names: ["E.bundle", "e.json"], buildPhase: .resources)
             }
 
+            $0.it("keeps root files in the main group when a folder has files with the same names") {
+                // Losing one of these files was random, so use enough of them to always notice
+                let fileNames = (1...20).map { "File\($0).swift" }
+                for fileName in fileNames {
+                    try createFile(at: Path(fileName), content: "")
+                    try createFile(at: Path("Sources") + fileName, content: "")
+                }
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: fileNames.map { TargetSource(path: $0) } + ["Sources"])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target])
+
+                let pbxProj = try project.generatePbxProj()
+                for fileName in fileNames {
+                    try pbxProj.expectFile(paths: [fileName], buildPhase: .sources)
+                    try pbxProj.expectFile(paths: ["Sources", fileName], buildPhase: .sources)
+                }
+            }
+
             $0.it("generates shared sources") {
                 let directories = """
                 Sources:

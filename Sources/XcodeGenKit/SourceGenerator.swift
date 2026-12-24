@@ -13,7 +13,12 @@ struct SourceFile {
 
 class SourceGenerator {
 
-    var rootGroups: Set<PBXFileElement> = []
+    var rootGroups: [PBXFileElement] {
+        Array(rootGroupsByID.values)
+    }
+
+    // Keyed by identity, as different files with the same name are equal when compared by value.
+    private var rootGroupsByID: [ObjectIdentifier: PBXFileElement] = [:]
     private let projectDirectory: Path?
     private var fileReferencesByPath: [String: PBXFileElement] = [:]
     private var groupsByPath: [Path: PBXGroup] = [:]
@@ -75,7 +80,7 @@ class SourceGenerator {
         )
 
         if parentGroup == "" {
-            rootGroups.insert(fileReference)
+            addRootGroup(fileReference)
         } else {
             let parentGroups = parentGroup.components(separatedBy: "/")
             createParentGroups(parentGroups, for: fileReference)
@@ -393,15 +398,19 @@ class SourceGenerator {
             }
 
             if isTopLevelGroup && !isInsideSyncedFolder(path: path) {
-                rootGroups.insert(groupReference)
+                addRootGroup(groupReference)
             }
         }
         return groupReference
     }
 
+    private func addRootGroup(_ element: PBXFileElement) {
+        rootGroupsByID[ObjectIdentifier(element)] = element
+    }
+
     private func removeRootGroupMembership(from elements: [PBXFileElement]) {
-        for element in elements where rootGroups.contains(element) {
-            rootGroups.remove(element)
+        for element in elements {
+            guard rootGroupsByID.removeValue(forKey: ObjectIdentifier(element)) != nil else { continue }
             // Top-level group paths are relative to the project; nested group paths are relative to their parent.
             guard element is PBXGroup, element.sourceTree == .group, let elementPath = element.path else { continue }
             let relativePath = Path(elementPath).lastComponent
@@ -780,7 +789,7 @@ class SourceGenerator {
             )
 
             if !(createIntermediateGroups || hasCustomParent) || path.parent() == project.basePath {
-                rootGroups.insert(fileReference)
+                addRootGroup(fileReference)
             }
 
             let sourceFile = generateSourceFile(targetType: targetType, targetSource: targetSource, path: path, buildPhases: buildPhases)
@@ -799,7 +808,7 @@ class SourceGenerator {
             } else if parentPath == project.basePath {
                 sourcePath = path
                 sourceReference = fileReference
-                rootGroups.insert(fileReference)
+                addRootGroup(fileReference)
             } else {
                 let parentGroup = getGroup(
                     path: parentPath,
@@ -865,7 +874,7 @@ class SourceGenerator {
             sourceReference = syncedRootGroup
 
             if !(createIntermediateGroups || hasCustomParent) || path.parent() == project.basePath {
-                rootGroups.insert(syncedRootGroup)
+                addRootGroup(syncedRootGroup)
             }
 
             let sourceFile = generateSourceFile(
