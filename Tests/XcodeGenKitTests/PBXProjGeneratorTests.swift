@@ -445,6 +445,38 @@ class PBXProjGeneratorTests: XCTestCase {
         }
     }
 
+    func testCopyFilesPhaseOrdering() throws {
+        let directoryPath = Path("TestDirectory")
+        try? directoryPath.delete()
+        defer { try? directoryPath.delete() }
+
+        let destinations: [BuildPhaseSpec.CopyFilesSettings.Destination] = [.wrapper, .sharedSupport, .resources, .plugins, .frameworks, .executables]
+        let copyPhases = destinations.map { BuildPhaseSpec.CopyFilesSettings(destination: $0, subpath: "", phaseOrder: .postCompile) }
+
+        try directoryPath.mkpath()
+        for destination in destinations {
+            try (directoryPath + "\(destination).txt").write("")
+        }
+
+        let frameworks = destinations.map { Target(name: "Framework_\($0)", type: .framework, platform: .macOS) }
+        let app = Target(
+            name: "App",
+            type: .application,
+            platform: .macOS,
+            sources: copyPhases.map { TargetSource(path: "\($0.destination).txt", buildPhase: .copyFiles($0)) },
+            dependencies: zip(frameworks, copyPhases).map { Dependency(type: .target, reference: $0.name, link: false, copyPhase: $1) }
+        )
+        let project = Project(basePath: directoryPath, name: "Test", targets: [app] + frameworks)
+
+        let pbxProj = try project.generatePbxProj()
+        let target = try XCTUnwrap(pbxProj.nativeTargets.first { $0.name == app.name })
+        let phases = target.buildPhases.compactMap { $0 as? PBXCopyFilesBuildPhase }
+        let expected: [PBXCopyFilesBuildPhase.SubFolder] = [.executables, .frameworks, .plugins, .resources, .sharedSupport, .wrapper]
+
+        XCTAssertEqual(phases.filter { $0.name == nil }.map(\.dstSubfolderSpec), expected)
+        XCTAssertEqual(phases.filter { $0.name == "Embed Dependencies" }.map(\.dstSubfolderSpec), expected)
+    }
+
     func testDefaultLastUpgradeCheckWhenUserDidSpecifyInvalidValue() throws {
         let lastUpgradeKey = "LastUpgradeCheck"
         let attributes: [String: Any] = [lastUpgradeKey: 1234]

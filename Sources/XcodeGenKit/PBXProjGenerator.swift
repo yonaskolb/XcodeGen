@@ -1144,6 +1144,7 @@ public class PBXProjGenerator {
 
         buildPhases += copyFilesBuildPhasesFiles
             .filter { $0.key.phaseOrder == .preCompile }
+            .sorted { $0.key.sortKey < $1.key.sortKey }
             .map { generateCopyFiles(targetName: target.name, copyFiles: $0, buildPhaseFiles: $1) }
 
         let headersBuildPhaseFiles = getBuildFilesForPhase(.headers)
@@ -1206,6 +1207,7 @@ public class PBXProjGenerator {
 
         buildPhases += copyFilesBuildPhasesFiles
             .filter { $0.key.phaseOrder == .postCompile }
+            .sorted { $0.key.sortKey < $1.key.sortKey }
             .map { generateCopyFiles(targetName: target.name, copyFiles: $0, buildPhaseFiles: $1) }
 
         if !carthageFrameworksToEmbed.isEmpty {
@@ -1300,7 +1302,7 @@ public class PBXProjGenerator {
         if !customCopyDependenciesReferences.isEmpty {
             
             let splitted = splitCopyDepsByDestination(customCopyDependenciesReferences)
-            for (phase, references) in splitted {
+            for (phase, references) in splitted.sorted(by: { $0.key.sortKey < $1.key.sortKey }) {
                 
                 guard let destination = phase.destination.destination else { continue }
                 
@@ -1727,6 +1729,14 @@ extension PBXFileElement {
         } else {
             return 0
         }
+    }
+}
+
+private extension BuildPhaseSpec.CopyFilesSettings {
+
+    /// Keeps the order of copy phases the same between generations
+    var sortKey: (String, String, String) {
+        (destination.rawValue, subpath, phaseOrder.rawValue)
     }
 }
 
