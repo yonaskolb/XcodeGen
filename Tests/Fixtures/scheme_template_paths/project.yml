@@ -1,0 +1,8 @@
+name: SchemeTemplatePaths
+include: included/included.yml
+schemes:
+  Scheme:
+    templates: [SchemeTemplate]
+    build:
+      targets:
+        Target: all
