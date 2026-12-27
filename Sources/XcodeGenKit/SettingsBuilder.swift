@@ -60,6 +60,12 @@ extension Project {
             buildSettings += SettingsPresetFile.platform(platform).getBuildSettings()
             buildSettings += SettingsPresetFile.product(target.type).getBuildSettings()
             buildSettings += SettingsPresetFile.productPlatform(target.type, platform).getBuildSettings()
+
+            // Prevent target presets from overwriting explicit project-level settings
+            let projectSettings = getBuildSettings(settings: settings, config: config)
+            for key in projectSettings.keys {
+                buildSettings.removeValue(forKey: key)
+            }
             
             if target.platform == .auto {
                 // this fix is necessary because the platform preset overrides the original value

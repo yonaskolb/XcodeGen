@@ -199,6 +199,38 @@ class ProjectGeneratorTests: XCTestCase {
                 try expect(targetDebugSettings == expectedTargetDebugSettings).beTrue()
             }
 
+            $0.it("does not overwrite project-level settings with target presets") {
+                let target = Target(
+                    name: "iOSApp",
+                    type: .application,
+                    platform: .iOS
+                )
+                let project = Project(
+                    name: "test",
+                    targets: [target],
+                    settings: Settings(buildSettings: [
+                        "TARGETED_DEVICE_FAMILY": "1",
+                    ])
+                )
+                let config = Config(name: "Debug", type: .debug)
+                let projectSettings = project.getProjectBuildSettings(config: config)
+                let targetSettings = project.getTargetBuildSettings(target: target, config: config)
+
+                try expect(projectSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "1"
+                try expect(targetSettings["TARGETED_DEVICE_FAMILY"]).beNil()
+
+                let overrideTarget = Target(
+                    name: "iPadApp",
+                    type: .application,
+                    platform: .iOS,
+                    settings: Settings(buildSettings: [
+                        "TARGETED_DEVICE_FAMILY": "2",
+                    ])
+                )
+                let overrideTargetSettings = project.getTargetBuildSettings(target: overrideTarget, config: config)
+                try expect(overrideTargetSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "2"
+            }
+
             $0.it("applies partial config settings") {
                 let project = Project(
                     name: "test",
