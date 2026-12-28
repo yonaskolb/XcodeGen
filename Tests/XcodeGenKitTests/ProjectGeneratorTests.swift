@@ -231,6 +231,27 @@ class ProjectGeneratorTests: XCTestCase {
                 try expect(overrideTargetSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "2"
             }
 
+            $0.it("does not overwrite platform presets with project-level settings for non-iOS targets") {
+                let watchTarget = Target(
+                    name: "WatchApp",
+                    type: .application,
+                    platform: .watchOS
+                )
+                let project = Project(
+                    name: "test",
+                    targets: [watchTarget],
+                    settings: Settings(buildSettings: [
+                        "SDKROOT": "iphoneos",
+                        "TARGETED_DEVICE_FAMILY": "1",
+                    ])
+                )
+                let config = Config(name: "Debug", type: .debug)
+                let targetSettings = project.getTargetBuildSettings(target: watchTarget, config: config)
+
+                try expect(targetSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "4"
+                try expect(targetSettings["SDKROOT"]?.stringValue) == "watchos"
+            }
+
             $0.it("applies partial config settings") {
                 let project = Project(
                     name: "test",

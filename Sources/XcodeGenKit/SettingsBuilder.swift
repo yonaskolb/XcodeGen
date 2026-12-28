@@ -63,7 +63,8 @@ extension Project {
 
             // Prevent target presets from overwriting explicit project-level settings
             let projectSettings = getBuildSettings(settings: settings, config: config)
-            for key in projectSettings.keys {
+            for key in projectSettings.keys
+            where platform == .iOS || !["SDKROOT", "TARGETED_DEVICE_FAMILY"].contains(key) {
                 buildSettings.removeValue(forKey: key)
             }
             
