@@ -5,7 +5,7 @@
 ### Fixed
 - Fix `xcodegen generate --use-cache` keeping an outdated project after an xcconfig file, or a file it `#include`s, was edited. The cache now also tracks the contents of every config file #1686 @kremnyi
 - Fix paths relative to the filesystem root being resolved incorrectly, for example `/a` relative to `/` giving `/a` instead of `a`, because the root path `/` was simplified to an empty path #1687 @amalsaidov
-- Fix `buildPhase: none` being ignored for `syncedFolder` sources, so their files were still added to the target. The folder now only shows in the project navigator @nubidubi09
+- Fix `buildPhase: none` being ignored for `syncedFolder` sources, so their files were still added to the target. The folder now only shows in the project navigator #1701 @nubidubi09
 
 ## 2.49.1
 
