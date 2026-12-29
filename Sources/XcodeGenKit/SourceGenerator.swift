@@ -26,6 +26,7 @@ class SourceGenerator {
     let pbxProj: PBXProj
 
     private(set) var knownRegions: Set<String> = []
+    private(set) var knownAssetTags: Set<String> = []
 
     /// The effective base path for resolving group and file paths in the generated project.
     /// Uses `projectDirectory` when the xcodeproj is generated in a different location than the spec.
@@ -184,6 +185,7 @@ class SourceGenerator {
 
         if chosenBuildPhase == .resources && !assetTags.isEmpty {
             settings["ASSET_TAGS"] = .array(assetTags)
+            knownAssetTags.formUnion(assetTags)
         }
         
         let platforms = makeDestinationFilters(for: path, with: targetSource.destinationFilters, or: targetSource.inferDestinationFiltersByPath)
