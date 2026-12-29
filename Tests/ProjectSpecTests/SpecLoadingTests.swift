@@ -1644,6 +1644,36 @@ class SpecLoadingTests: XCTestCase {
                 try expect(project.settingGroups["preset8"]) == preset8
             }
 
+            $0.it("parses numbers and booleans in json and yaml settings") {
+                let json = #"{"ZERO": 0, "ONE": 1, "TWO": 2, "DOUBLE": 1.5, "TRUE": true, "FALSE": false, "STRING": "1"}"#
+                let expected: BuildSettings = [
+                    "ZERO": "0",
+                    "ONE": "1",
+                    "TWO": "2",
+                    "DOUBLE": "1.5",
+                    "TRUE": "YES",
+                    "FALSE": "NO",
+                    "STRING": "1",
+                ]
+
+                for dictionary in try loadAsJSONAndYaml(json) {
+                    try expect(Settings(jsonDictionary: dictionary).buildSettings) == expected
+                }
+            }
+
+            $0.it("parses numbers and booleans in json and yaml environment variables") {
+                let json = #"{"environmentVariables": {"ONE": 1, "TWO": 2, "TRUE": true}}"#
+
+                for dictionary in try loadAsJSONAndYaml(json) {
+                    let variables = try Scheme.Run(jsonDictionary: dictionary).environmentVariables
+                    try expect(variables.sorted { $0.variable < $1.variable }) == [
+                        XCScheme.EnvironmentVariable(variable: "ONE", value: "1", enabled: true),
+                        XCScheme.EnvironmentVariable(variable: "TRUE", value: "YES", enabled: true),
+                        XCScheme.EnvironmentVariable(variable: "TWO", value: "2", enabled: true),
+                    ]
+                }
+            }
+
             $0.it("parses run scripts") {
                 var target = validTarget
                 let scripts: [[String: Any]] = [
@@ -2013,4 +2043,10 @@ private func expectBreakpointError(_ breakpoint: [String: Any], _ expectedError:
     try expectError(expectedError, file: file, line: line) {
         _ = try Breakpoint(jsonDictionary: breakpoint)
     }
+}
+
+/// Loads the same contents with both parsers that are used for specs. This works because yaml is a superset of json.
+private func loadAsJSONAndYaml(_ contents: String) throws -> [JSONDictionary] {
+    let json = try unwrap(JSONSerialization.jsonObject(with: Data(contents.utf8)) as? JSONDictionary)
+    return [json, try loadYamlDictionary(contents: contents)]
 }
