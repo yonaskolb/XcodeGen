@@ -932,6 +932,69 @@ class SpecLoadingTests: XCTestCase {
                 try expect(target.configFiles["release"]) == "Configs/Framework/release.xcconfig" // replaces ${target_name}
             }
 
+            $0.it("parses target template attributes that aren't strings") {
+                let project = try getProjectSpec([
+                    "targets": [
+                        "Framework": [
+                            "templates": ["temp"],
+                            "templateAttributes": [
+                                "source": "replacedSource",
+                                "int": 7,
+                                "double": 1.5,
+                                "bool": true,
+                                "array": ["a", "b"],
+                            ] as [String: Any],
+                        ] as [String: Any],
+                    ],
+                    "targetTemplates": [
+                        "temp": [
+                            "type": "framework",
+                            "platform": "iOS",
+                            "sources": ["${source}"],
+                            "settings": [
+                                "INT": "${int}",
+                                "DOUBLE": "${double}",
+                                "BOOL": "${bool}",
+                                "ARRAY": "${array}",
+                            ],
+                        ] as [String: Any],
+                    ],
+                ])
+
+                let target = project.targets.first!
+                try expect(target.sources) == ["replacedSource"]
+                try expect(target.settings.buildSettings) == [
+                    "INT": "7",
+                    "DOUBLE": "1.5",
+                    "BOOL": "YES",
+                    "ARRAY": "${array}", // not supported, but doesn't affect the other attributes
+                ]
+            }
+
+            $0.it("keeps template attributes when a target or template has an empty templateAttributes") {
+                let project = try getProjectSpec([
+                    "targets": [
+                        "Framework": [
+                            "templates": ["temp1", "temp2"],
+                            "templateAttributes": "", // an empty yaml value is parsed as an empty string
+                        ] as [String: Any],
+                    ],
+                    "targetTemplates": [
+                        "temp1": [
+                            "type": "framework",
+                            "platform": "iOS",
+                            "sources": ["${source}"],
+                            "templateAttributes": ["source": "replacedSource"],
+                        ] as [String: Any],
+                        "temp2": [
+                            "templateAttributes": "",
+                        ],
+                    ],
+                ])
+
+                try expect(project.targets.first?.sources) == ["replacedSource"]
+            }
+
             $0.it("parses nested target templates") {
 
                 let targetDictionary: [String: Any] = [
