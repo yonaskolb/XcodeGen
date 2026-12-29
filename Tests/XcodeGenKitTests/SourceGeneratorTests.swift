@@ -302,6 +302,92 @@ class SourceGeneratorTests: XCTestCase {
                 try expect(syncedFolder.explicitFolders) == ["Images", "MainSuite/FeatureATests", "MainSuite/FeatureBTests"]
             }
 
+            $0.it("keeps a synced folder under its fileGroups parent without listing its files twice") {
+                try createDirectories("""
+                Modules:
+                  - README.md
+                  - Example:
+                    - Sources:
+                      - main.swift
+                """)
+
+                let source = TargetSource(path: "Modules/Example/Sources", type: .syncedFolder)
+                let target = Target(name: "Example", type: .framework, platform: .iOS, sources: [source])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target], fileGroups: ["Modules"])
+
+                let pbxProj = try project.generatePbxProj()
+                let root = try pbxProj.getMainGroup()
+                let modules = try unwrap(root.children.first { $0.path == "Modules" } as? PBXGroup)
+                let example = try unwrap(modules.children.first { $0.path == "Example" } as? PBXGroup)
+                let folder = try unwrap(example.children.first as? PBXFileSystemSynchronizedRootGroup)
+
+                try expect(example.children.count) == 1
+                try expect(folder.path) == "Sources"
+                try expect(root.children.contains { $0 === folder }) == false
+                try expect(pbxProj.nativeTargets.first?.fileSystemSynchronizedGroups?.first === folder) == true
+                try expect(pbxProj.fileReferences.contains { $0.path == "main.swift" }) == false
+                try pbxProj.expectFile(paths: ["Modules", "README.md"], buildPhase: nil)
+                try expectSingleParents(pbxProj)
+            }
+
+            $0.it("nests an empty synced folder inferred from the default source type") {
+                try (directoryPath + "Modules/Sources").mkpath()
+                let target = Target(name: "Example", type: .framework, platform: .iOS, sources: ["Modules/Sources"])
+                let project = Project(
+                    basePath: directoryPath,
+                    name: "Test",
+                    targets: [target],
+                    options: SpecOptions(defaultSourceDirectoryType: .syncedFolder),
+                    fileGroups: ["Modules"]
+                )
+
+                let pbxProj = try project.generatePbxProj()
+                let modules = try unwrap(pbxProj.getMainGroup().children.first { $0.path == "Modules" } as? PBXGroup)
+                let folder = try unwrap(modules.children.first as? PBXFileSystemSynchronizedRootGroup)
+                try expect(folder.path) == "Sources"
+                try expect(pbxProj.fileSystemSynchronizedRootGroups.count) == 1
+                try expectSingleParents(pbxProj)
+            }
+
+            $0.it("respects a synced folder's custom group when walking fileGroups") {
+                try createDirectories("""
+                Modules:
+                  Example:
+                    Sources:
+                      - main.swift
+                """)
+
+                let source = TargetSource(path: "Modules/Example/Sources", group: "Library", type: .syncedFolder)
+                let target = Target(name: "Example", type: .framework, platform: .iOS, sources: [source])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target], fileGroups: ["Modules"])
+
+                let pbxProj = try project.generatePbxProj()
+                let library = try unwrap(pbxProj.getMainGroup().children.first { $0.name == "Library" } as? PBXGroup)
+                let folder = try unwrap(library.children.first as? PBXFileSystemSynchronizedRootGroup)
+                try expect(folder.path) == "Modules/Example/Sources"
+                try expect(pbxProj.groups.contains { $0.path == "Example" }) == false
+                try expectSingleParents(pbxProj)
+            }
+
+            $0.it("keeps the name of a synced folder listed directly in fileGroups") {
+                try createDirectories("""
+                Modules:
+                  Sources:
+                    - main.swift
+                """)
+
+                let source = TargetSource(path: "Modules/Sources", name: "Shared", type: .syncedFolder, createIntermediateGroups: true)
+                let target = Target(name: "Example", type: .framework, platform: .iOS, sources: [source])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target], fileGroups: ["Modules/Sources", "Modules/Sources/main.swift"])
+
+                let pbxProj = try project.generatePbxProj()
+                let folder = try unwrap(pbxProj.fileSystemSynchronizedRootGroups.first)
+                try expect(folder.name) == "Shared"
+                try expect(folder.path) == "Sources"
+                try expect(pbxProj.groups.contains { $0.path == "Modules/Sources" || $0.path == "Sources" }) == false
+                try expectSingleParents(pbxProj)
+            }
+
             $0.it("generates synced folder with createIntermediateGroups") {
                 let directories = """
                 Parent:
