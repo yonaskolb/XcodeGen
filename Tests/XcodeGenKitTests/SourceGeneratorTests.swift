@@ -580,6 +580,28 @@ class SourceGeneratorTests: XCTestCase {
                 try expect(syncedFolder.exceptions?.isEmpty ?? true) == true
             }
 
+            $0.it("doesn't add synced folder with no build phase to the target") {
+                let directories = """
+                Sources:
+                  - a.swift
+                Docs:
+                  - b.swift
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: [
+                    TargetSource(path: "Sources", type: .syncedFolder),
+                    TargetSource(path: "Docs", type: .syncedFolder, buildPhase: BuildPhaseSpec.none),
+                ])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target])
+
+                let pbxProj = try project.generatePbxProj()
+                let syncedFolders = try pbxProj.getMainGroup().children.compactMap { $0 as? PBXFileSystemSynchronizedRootGroup }
+
+                try expect(syncedFolders.compactMap(\.path).sorted()) == ["Docs", "Sources"]
+                try expect(pbxProj.nativeTargets.first?.fileSystemSynchronizedGroups?.compactMap(\.path)) == ["Sources"]
+            }
+
             $0.it("adds empty resources build phase for synced folder") {
                 let directories = """
                 Sources:
