@@ -18,6 +18,7 @@ class SourceGenerator {
     private var fileReferencesByPath: [String: PBXFileElement] = [:]
     private var groupsByPath: [Path: PBXGroup] = [:]
     private var variantGroupsByPath: [Path: PBXVariantGroup] = [:]
+    private var variantGroupsWithoutBaseLocalisation: Set<ObjectIdentifier> = []
     private var syncedGroupsByPath: [String: PBXFileSystemSynchronizedRootGroup] = [:]
     // Each file element has a single navigator parent, independent of target membership.
     private var parentGroupByElement: [ObjectIdentifier: PBXGroup] = [:]
@@ -351,7 +352,8 @@ class SourceGenerator {
 
                 // only add the children that aren't already in the cachedGroup
                 // Check equality by path and sourceTree because XcodeProj.PBXObject.== is very slow.
-                if !cachedGroupChildren.contains(where: { $0.name == child.name && $0.path == child.path && $0.sourceTree == child.sourceTree }) {
+                // Variant groups have no path, so ones with the same name can still have different localisations.
+                if child is PBXVariantGroup || !cachedGroupChildren.contains(where: { $0.name == child.name && $0.path == child.path && $0.sourceTree == child.sourceTree }) {
                     cachedGroupChildren.append(child)
                     child.parent = cachedGroup
                     parentGroupByElement[childID] = cachedGroup
@@ -426,6 +428,46 @@ class SourceGenerator {
             variantGroupsByPath[path] = variantGroup
         }
         return variantGroup
+    }
+
+    /// Returns a variant group with exactly these localisations of a file that isn't in the base localisation.
+    /// Returns nil if any of them is already in another group, for example because another target uses different
+    /// localisations. Sharing that group would add localisations this target doesn't have.
+    private func getVariantGroup(localisedFiles: [Path], inPath: Path) -> PBXVariantGroup? {
+        let fileReferences = localisedFiles.map { getLocalisedFileReference(path: $0, inPath: inPath) }
+
+        if let cachedGroup = parentGroupByElement[ObjectIdentifier(fileReferences[0])] as? PBXVariantGroup,
+           cachedGroup.children.elementsEqual(fileReferences, by: { $0 === $1 }) {
+            return cachedGroup
+        }
+        guard fileReferences.allSatisfy({ parentGroupByElement[ObjectIdentifier($0)] == nil }) else { return nil }
+
+        removeRootGroupMembership(from: fileReferences)
+        let variantGroup = addObject(
+            PBXVariantGroup(
+                children: fileReferences,
+                sourceTree: .group,
+                name: localisedFiles[0].lastComponent
+            )
+        )
+        fileReferences.forEach { setParentIfNeeded(variantGroup, of: $0) }
+        variantGroupsWithoutBaseLocalisation.insert(ObjectIdentifier(variantGroup))
+        return variantGroup
+    }
+
+    /// Whether the variant group was created for files that aren't in the base localisation.
+    func isWithoutBaseLocalisation(_ variantGroup: PBXVariantGroup) -> Bool {
+        variantGroupsWithoutBaseLocalisation.contains(ObjectIdentifier(variantGroup))
+    }
+
+    private func setParentIfNeeded(_ group: PBXGroup, of child: PBXFileElement) {
+        guard parentGroupByElement[ObjectIdentifier(child)] == nil else { return }
+        child.parent = group
+        parentGroupByElement[ObjectIdentifier(child)] = group
+    }
+
+    private func getLocalisedFileReference(path: Path, inPath: Path) -> PBXFileElement {
+        getFileReference(path: path, inPath: inPath, name: path.parent().lastComponentWithoutExtension)
     }
 
     /// Returns the expanded set of excluded paths for a target source by resolving its exclude glob patterns.
@@ -689,6 +731,12 @@ class SourceGenerator {
                 .filter { self.isIncludedPath($0, excludePaths: excludePaths, includePaths: includePaths) }
                 .sorted()
             for filePath in filePaths {
+                // another target with a different base localisation may already have grouped this file
+                let fileReference = getLocalisedFileReference(path: filePath, inPath: path)
+                if variantGroupsByPath[filePath] == nil, parentGroupByElement[ObjectIdentifier(fileReference)] is PBXVariantGroup {
+                    continue
+                }
+
                 let variantGroup = getVariantGroup(path: filePath, inPath: path)
                 groupChildren.append(variantGroup)
                 baseLocalisationVariantGroups.append(variantGroup)
@@ -703,8 +751,8 @@ class SourceGenerator {
         }
 
         // add references to localised resources into base localisation variant groups
+        var filesWithoutBaseLocalisation: [String: [Path]] = [:]
         for localisedDirectory in localisedDirectories {
-            let localisationName = localisedDirectory.lastComponentWithoutExtension
             let filePaths = try localisedDirectory.children()
                 .filter { self.isIncludedPath($0, excludePaths: excludePaths, includePaths: includePaths) }
                 .sorted { $0.lastComponent < $1.lastComponent }
@@ -719,25 +767,41 @@ class SourceGenerator {
                         Path($0.name!).lastComponentWithoutExtension == filePath.lastComponentWithoutExtension
                     }
 
-                let fileReference = getFileReference(
-                    path: filePath,
-                    inPath: path,
-                    name: variantGroup != nil ? localisationName : filePath.lastComponent
-                )
-
                 if let variantGroup = variantGroup {
+                    let fileReference = getLocalisedFileReference(path: filePath, inPath: path)
                     if !variantGroup.children.contains(fileReference) {
                         variantGroup.children.append(fileReference)
+                        setParentIfNeeded(variantGroup, of: fileReference)
                     }
                 } else {
-                    // add SourceFile to group if there is no Base.lproj directory
-                    let sourceFile = generateSourceFile(targetType: targetType,
-                                                        targetSource: targetSource,
-                                                        path: filePath,
-                                                        fileReference: fileReference,
-                                                        buildPhases: buildPhases)
-                    allSourceFiles.append(sourceFile)
+                    filesWithoutBaseLocalisation[filePath.lastComponent, default: []].append(filePath)
+                }
+            }
+        }
+
+        // files that aren't in the base localisation get a variant group of their own
+        for (_, filePaths) in filesWithoutBaseLocalisation.sorted(by: { $0.key < $1.key }) {
+            // files with their own build phase, like an Info.plist, can't share a build file with other localisations
+            let hasBuildPhase = filePaths.contains { buildPhases[$0] != nil }
+            if !hasBuildPhase, let variantGroup = getVariantGroup(localisedFiles: filePaths, inPath: path) {
+                groupChildren.append(variantGroup)
+                allSourceFiles.append(generateSourceFile(targetType: targetType,
+                                                         targetSource: targetSource,
+                                                         path: filePaths[0],
+                                                         fileReference: variantGroup,
+                                                         buildPhases: buildPhases))
+            } else {
+                for filePath in filePaths {
+                    let fileReference = getLocalisedFileReference(path: filePath, inPath: path)
+                    if parentGroupByElement[ObjectIdentifier(fileReference)] == nil {
+                        fileReference.name = filePath.lastComponent
+                    }
                     groupChildren.append(fileReference)
+                    allSourceFiles.append(generateSourceFile(targetType: targetType,
+                                                             targetSource: targetSource,
+                                                             path: filePath,
+                                                             fileReference: fileReference,
+                                                             buildPhases: buildPhases))
                 }
             }
         }
