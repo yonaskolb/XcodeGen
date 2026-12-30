@@ -3,6 +3,16 @@ import JSONUtilities
 import PathKit
 import Yams
 
+/// Returns a value only if it was written as a boolean. The numbers and booleans of a JSON spec are both
+/// parsed as `NSNumber`, and casting that to `Bool` also succeeds for the numbers 0 and 1.
+func parseBool(_ value: Any) -> Bool? {
+    guard let bool = value as? Bool else { return nil }
+    if let number = value as? NSNumber, !["c", "B"].contains(String(cString: number.objCType)) {
+        return nil
+    }
+    return bool
+}
+
 extension Dictionary where Key: JSONKey {
     public func json<T: NamedJSONDictionaryConvertible>(atKeyPath keyPath: JSONUtilities.KeyPath, invalidItemBehaviour: InvalidItemBehaviour<T> = .remove, parallel: Bool = false) throws -> [T] {
         guard let dictionary = json(atKeyPath: keyPath) as JSONDictionary? else {
