@@ -596,6 +596,28 @@ class SchemeGeneratorTests: XCTestCase {
                 try expect(xcscheme.testAction?.macroExpansion?.buildableName) == "MockApp.app"
             }
 
+            $0.it("generates a target scheme with a test target from another project") {
+                let directory = try Path.uniqueTemporary()
+                defer { try? directory.delete() }
+                let externalProject = directory + "Other.xcodeproj"
+                let other = Project(name: "Other", targets: [frameworkTest])
+                try other.generateXcodeProject().write(path: externalProject)
+
+                var target = app
+                target.scheme = try TargetScheme(jsonDictionary: ["testTargets": [["project": "External/MyFrameworkTests"]]])
+                let project = Project(
+                    name: "test",
+                    targets: [target, framework],
+                    projectReferences: [ProjectReference(name: "External", path: externalProject.string)]
+                )
+
+                let xcodeProject = try project.generateXcodeProject()
+                let xcscheme = try unwrap(xcodeProject.sharedData?.schemes.first)
+                let buildableReference = try unwrap(xcscheme.testAction?.testables.first?.buildableReference)
+                try expect(buildableReference.blueprintName) == frameworkTest.name
+                try expect(buildableReference.referencedContainer) == "container:\(externalProject.string)"
+            }
+
             $0.it("generates scheme with test target of local swift package") {
                 let targetScheme = TargetScheme(
                     testTargets: [Scheme.Test.TestTarget(targetReference: TestableTargetReference(name: "XcodeGenKitTests", location: .package("XcodeGen")))])

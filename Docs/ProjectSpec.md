@@ -1124,7 +1124,7 @@ As syntax sugar, you can also specify **[Testable Target Reference](#testable-ta
 A Testable Target Reference can be one of 3 types:
 - `package: {local-swift-package-name}/{target-name}`: Name of local swift package and its target.
 - `local: {target-name}`:  Name of local target.
-- `project: {project-reference-name}/{target-name}`:  Name of local swift package and its target.
+- `project: {project-reference-name}/{target-name}`: Name of the [project reference](#project-reference) and its test target.
 
 ### Archive Action
 
