@@ -1052,7 +1052,7 @@ extension XCScheme.EnvironmentVariable: JSONUtilities.JSONObjectConvertible {
     public static let enabledDefault = true
 
     private static func parseValue(_ value: Any) -> String {
-        if let bool = value as? Bool {
+        if let bool = parseBool(value) {
             return bool ? "YES" : "NO"
         } else {
             return String(describing: value)

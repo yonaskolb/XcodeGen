@@ -1476,6 +1476,8 @@ public class PBXProjGenerator {
         // add fileSystemSynchronizedGroups
 		let synchronizedRootGroups: [PBXFileSystemSynchronizedRootGroup] = sourceFiles.compactMap { sourceFile in
             guard let syncedGroup = sourceFile.fileReference as? PBXFileSystemSynchronizedRootGroup else { return nil }
+            // A synced folder adds its files to every target it belongs to, so leave it out of this one.
+            guard sourceFile.buildPhase != BuildPhaseSpec.none else { return nil }
             
             configureMembershipExceptions(
                 for: syncedGroup,

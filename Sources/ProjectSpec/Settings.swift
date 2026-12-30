@@ -125,7 +125,7 @@ extension BuildSetting {
     public init(any value: Any) {
         if let array = value as? [String] {
             self = .array(array)
-        } else if let bool = value as? Bool {
+        } else if let bool = parseBool(value) {
             self = .init(booleanLiteral: bool)
         } else {
             self = .string("\(value)")

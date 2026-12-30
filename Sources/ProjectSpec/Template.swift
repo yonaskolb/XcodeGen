@@ -87,14 +87,13 @@ private func removeEmptyTemplateAttributes(from jsonDictionary: JSONDictionary) 
 
 /// Unquoted numbers and booleans are converted to strings in the same way as build settings.
 private func parseTemplateAttribute(_ value: Any) -> String? {
-    switch value {
-    case let string as String:
+    if let string = value as? String {
         return string
-    case let bool as Bool:
+    } else if let bool = parseBool(value) {
         return bool ? "YES" : "NO"
-    case is [Any], is JSONDictionary:
+    } else if value is [Any] || value is JSONDictionary {
         return nil
-    default:
+    } else {
         return String(describing: value)
     }
 }

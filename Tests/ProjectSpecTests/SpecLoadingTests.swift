@@ -601,6 +601,23 @@ class SpecLoadingTests: XCTestCase {
                 try expectTargetError(target, .unknownTargetType(invalid))
             }
 
+            $0.it("fails with an empty or missing product type outside of legacy targets") {
+                var target = validTarget
+                target["type"] = ""
+                try expectTargetError(target, .missingTargetType("test"))
+                target["type"] = nil
+                try expectTargetError(target, .missingTargetType("test"))
+            }
+
+            $0.it("parses legacy targets with an empty product type") {
+                var target = validTarget
+                target["type"] = ""
+                target["legacy"] = ["toolPath": "/usr/bin/true"]
+                let parsedTarget = try Target(name: "test", jsonDictionary: target)
+                try expect(parsedTarget.type) == PBXProductType.none
+                try expect(parsedTarget.isLegacy) == true
+            }
+
             $0.it("fails with invalid dependency") {
                 var target = validTarget
                 target["dependencies"] = [[invalid: "name"]]
@@ -942,6 +959,7 @@ class SpecLoadingTests: XCTestCase {
                                 "int": 7,
                                 "double": 1.5,
                                 "bool": true,
+                                "number": NSNumber(value: 1), // how `1` is parsed in a JSON spec
                                 "array": ["a", "b"],
                             ] as [String: Any],
                         ] as [String: Any],
@@ -955,6 +973,7 @@ class SpecLoadingTests: XCTestCase {
                                 "INT": "${int}",
                                 "DOUBLE": "${double}",
                                 "BOOL": "${bool}",
+                                "NUMBER": "${number}",
                                 "ARRAY": "${array}",
                             ],
                         ] as [String: Any],
@@ -967,6 +986,7 @@ class SpecLoadingTests: XCTestCase {
                     "INT": "7",
                     "DOUBLE": "1.5",
                     "BOOL": "YES",
+                    "NUMBER": "1",
                     "ARRAY": "${array}", // not supported, but doesn't affect the other attributes
                 ]
             }
@@ -993,6 +1013,25 @@ class SpecLoadingTests: XCTestCase {
                 ])
 
                 try expect(project.targets.first?.sources) == ["replacedSource"]
+            }
+
+            $0.it("parses product types and legacy targets from target templates") {
+                let project = try getProjectSpec([
+                    "targets": [
+                        "Framework": ["templates": ["Framework"]],
+                        "Legacy": ["platform": "iOS", "templates": ["Legacy"]],
+                    ],
+                    "targetTemplates": [
+                        "Framework": ["type": "framework", "platform": "iOS"],
+                        "Legacy": ["legacy": ["toolPath": "/usr/bin/true"]],
+                    ],
+                ])
+
+                let framework = try unwrap(project.getTarget("Framework"))
+                try expect(framework.type) == .framework
+                let legacy = try unwrap(project.getTarget("Legacy"))
+                try expect(legacy.type) == PBXProductType.none
+                try expect(legacy.isLegacy) == true
             }
 
             $0.it("parses nested target templates") {
@@ -1707,6 +1746,36 @@ class SpecLoadingTests: XCTestCase {
                 try expect(project.settingGroups["preset8"]) == preset8
             }
 
+            $0.it("parses numbers and booleans in json and yaml settings") {
+                let json = #"{"ZERO": 0, "ONE": 1, "TWO": 2, "DOUBLE": 1.5, "TRUE": true, "FALSE": false, "STRING": "1"}"#
+                let expected: BuildSettings = [
+                    "ZERO": "0",
+                    "ONE": "1",
+                    "TWO": "2",
+                    "DOUBLE": "1.5",
+                    "TRUE": "YES",
+                    "FALSE": "NO",
+                    "STRING": "1",
+                ]
+
+                for dictionary in try loadAsJSONAndYaml(json) {
+                    try expect(Settings(jsonDictionary: dictionary).buildSettings) == expected
+                }
+            }
+
+            $0.it("parses numbers and booleans in json and yaml environment variables") {
+                let json = #"{"environmentVariables": {"ONE": 1, "TWO": 2, "TRUE": true}}"#
+
+                for dictionary in try loadAsJSONAndYaml(json) {
+                    let variables = try Scheme.Run(jsonDictionary: dictionary).environmentVariables
+                    try expect(variables.sorted { $0.variable < $1.variable }) == [
+                        XCScheme.EnvironmentVariable(variable: "ONE", value: "1", enabled: true),
+                        XCScheme.EnvironmentVariable(variable: "TRUE", value: "YES", enabled: true),
+                        XCScheme.EnvironmentVariable(variable: "TWO", value: "2", enabled: true),
+                    ]
+                }
+            }
+
             $0.it("parses run scripts") {
                 var target = validTarget
                 let scripts: [[String: Any]] = [
@@ -2076,4 +2145,10 @@ private func expectBreakpointError(_ breakpoint: [String: Any], _ expectedError:
     try expectError(expectedError, file: file, line: line) {
         _ = try Breakpoint(jsonDictionary: breakpoint)
     }
+}
+
+/// Loads the same contents with both parsers that are used for specs. This works because yaml is a superset of json.
+private func loadAsJSONAndYaml(_ contents: String) throws -> [JSONDictionary] {
+    let json = try unwrap(JSONSerialization.jsonObject(with: Data(contents.utf8)) as? JSONDictionary)
+    return [json, try loadYamlDictionary(contents: contents)]
 }

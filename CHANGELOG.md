@@ -5,6 +5,10 @@
 ### Fixed
 - Fix `xcodegen generate --use-cache` keeping an outdated project after an xcconfig file, or a file it `#include`s, was edited. The cache now also tracks the contents of every config file #1686 @kremnyi
 - Fix paths relative to the filesystem root being resolved incorrectly, for example `/a` relative to `/` giving `/a` instead of `a`, because the root path `/` was simplified to an empty path #1687 @amalsaidov
+- Fix `buildPhase: none` being ignored for `syncedFolder` sources, so their files were still added to the target. The folder now only shows in the project navigator #1701 @nubidubi09
+- Fix `0` and `1` in JSON specs becoming `NO` and `YES` in build settings and scheme environment variables. They are now kept as numbers, like in YAML. JSON specs that relied on this should use `true` and `false` instead #1706 @Shubzd
+- Fix targets without a `type` generating a project that Xcode can't open. Generation now fails with an error unless the target is a legacy target with a `legacy.toolPath` #1691 @leaneiro
+- Fix `includes` also adding files whose names only start with an included name, for example `Foo.m` when only `Foo.mm` is included. If you relied on this, list those files in `includes` too #1692 @kremnyi
 
 ## 2.49.1
 
