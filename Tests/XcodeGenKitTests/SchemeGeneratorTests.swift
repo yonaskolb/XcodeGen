@@ -764,6 +764,29 @@ class SchemeGeneratorTests: XCTestCase {
         XCTAssertEqual(xcSchemeManagement.schemeUserState![0].orderHint, nil)
     }
 
+    func testGenerateSchemeWithRunExecutableInExternalProject() throws {
+        let externalProjectPath = fixturePath + "scheme_test/TestProject.xcodeproj"
+        let projectReference = ProjectReference(name: "ExternalProject", path: externalProjectPath.string)
+        let localTarget = Scheme.BuildTarget(target: .local(app.name))
+        let externalTarget = Scheme.BuildTarget(target: .init(name: "ExternalTarget", location: .project("ExternalProject")))
+        let scheme = Scheme(
+            name: "ExternalExecutableScheme",
+            build: Scheme.Build(targets: [localTarget, externalTarget]),
+            run: Scheme.Run(executable: "ExternalProject/ExternalTarget")
+        )
+        let project = Project(
+            name: "test",
+            targets: [app, framework],
+            schemes: [scheme],
+            projectReferences: [projectReference]
+        )
+        let xcodeProject = try project.generateXcodeProject()
+        let xcscheme = try unwrap(xcodeProject.sharedData?.schemes.first)
+        let runnable = try unwrap(xcscheme.launchAction?.runnable as? XCScheme.BuildableProductRunnable)
+        try expect(runnable.buildableReference?.blueprintName) == "ExternalTarget"
+        try expect(runnable.buildableReference?.referencedContainer) == "container:\(externalProjectPath.string)"
+    }
+
     // MARK: - Helpers
 
     private func makeWatchScheme(appType: PBXProductType, extensionType: PBXProductType) throws -> XCScheme {

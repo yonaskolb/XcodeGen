@@ -217,9 +217,21 @@ public class SchemeGenerator {
         }
 
         let schemeTarget: ProjectTarget?
+        // The run executable may reference a target in another project
+        // ("Project/Target"), like build targets already can. Resolve it as
+        // a full TargetReference instead of only looking up local targets
+        // by name, which silently fell back to the first build entry.
+        var executableReference: TargetReference?
 
-        if let targetName = scheme.run?.executable {
-            schemeTarget = project.getTarget(targetName)
+        if let executable = scheme.run?.executable {
+            let reference = try TargetReference(executable)
+            executableReference = reference
+            switch reference.location {
+            case .local:
+                schemeTarget = project.getTarget(reference.name)
+            case .project:
+                schemeTarget = nil
+            }
         } else {
             guard let firstTarget = scheme.build.targets.first else {
                 throw SchemeGenerationError.missingBuildTargets(scheme.name)
@@ -228,9 +240,23 @@ public class SchemeGenerator {
             schemeTarget = target ?? project.getTarget(name)
         }
 
+        // An explicitly configured executable is meant to be launched, even
+        // when it lives in another project and its type is unknown here.
         let shouldExecuteOnLaunch = schemeTarget?.shouldExecuteOnLaunch == true
+            || (executableReference != nil && schemeTarget == nil)
 
-        let buildableReference = buildActionEntries.first(where: { $0.buildableReference.blueprintName == schemeTarget?.name })?.buildableReference ?? buildActionEntries.first!.buildableReference
+        let buildableReference: XCScheme.BuildableReference
+        if let executableReference {
+            // Prefer the matching build entry so the runnable references
+            // the exact buildable the scheme builds; fall back to resolving
+            // the reference directly (e.g. executable not in build targets).
+            let matchingEntry = zip(scheme.build.targets, buildActionEntries)
+                .first { $0.0.target.targetReference == executableReference }?.1
+            buildableReference = try matchingEntry?.buildableReference
+                ?? getBuildableReference(executableReference)
+        } else {
+            buildableReference = buildActionEntries.first(where: { $0.buildableReference.blueprintName == schemeTarget?.name })?.buildableReference ?? buildActionEntries.first!.buildableReference
+        }
         let runnables = makeProductRunnables(for: schemeTarget, buildableReference: buildableReference)
 
         let buildAction = XCScheme.BuildAction(
