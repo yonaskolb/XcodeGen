@@ -651,7 +651,7 @@ This only applies to `framework` dependencies. Implicit framework dependencies a
 
 **Carthage Dependency**
 
-- [ ] **findFrameworks**: **Bool** - Whether to find Carthage frameworks automatically. Defaults to `true` .
+- [ ] **findFrameworks**: **Bool** - Whether to find Carthage frameworks automatically. Defaults to the value of `options.findCarthageFrameworks`, which is `false` by default.
 - [ ] **linkType**: **String** - Dependency link type. This value should be `dynamic` or `static`. Default value is `dynamic` .
 
 Carthage frameworks are expected to be in `CARTHAGE_BUILD_PATH/PLATFORM/FRAMEWORK.framework` where:
