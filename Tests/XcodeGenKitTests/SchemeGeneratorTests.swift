@@ -522,6 +522,43 @@ class SchemeGeneratorTests: XCTestCase {
                 try expect(xcscheme.launchAction?.macroExpansion?.buildableName) == "MyApp.app"
             }
 
+            $0.it("generates an extension scheme that also builds the host app") {
+                let hostApp = Target(name: "App", type: .application, platform: .iOS)
+                let shareExtension = Target(name: "ShareExtension", type: .appExtension, platform: .iOS)
+
+                func generateScheme(run: Scheme.Run) throws -> XCScheme {
+                    let scheme = Scheme(
+                        name: "Scheme",
+                        build: Scheme.Build(targets: [
+                            Scheme.BuildTarget(target: .local(hostApp.name)),
+                            Scheme.BuildTarget(target: .local(shareExtension.name)),
+                        ]),
+                        run: run
+                    )
+                    let project = Project(name: "test", targets: [hostApp, shareExtension], schemes: [scheme])
+                    let xcodeProject = try project.generateXcodeProject()
+                    return try unwrap(xcodeProject.sharedData?.schemes.first)
+                }
+
+                let extensionScheme = try generateScheme(run: Scheme.Run(config: "Debug", askForAppToLaunch: true))
+                try expect(extensionScheme.wasCreatedForAppExtension) == true
+                try expect(extensionScheme.launchAction?.askForAppToLaunch) == true
+                try expect(extensionScheme.launchAction?.launchAutomaticallySubstyle) == "2"
+                try expect(extensionScheme.launchAction?.runnable?.buildableReference?.blueprintName) == shareExtension.name
+
+                // Without asking which app to launch, the scheme still runs the app
+                let appScheme = try generateScheme(run: Scheme.Run(config: "Debug"))
+                try expect(appScheme.wasCreatedForAppExtension).to.beNil()
+                try expect(appScheme.launchAction?.runnable?.buildableReference?.blueprintName) == hostApp.name
+
+                // An explicit executable takes precedence
+                var explicitRun = Scheme.Run(config: "Debug", askForAppToLaunch: true)
+                explicitRun.executable = hostApp.name
+                let explicitScheme = try generateScheme(run: explicitRun)
+                try expect(explicitScheme.wasCreatedForAppExtension).to.beNil()
+                try expect(explicitScheme.launchAction?.runnable?.buildableReference?.blueprintName) == hostApp.name
+            }
+
             $0.it("allows to override test macroExpansion") {
                 let app = Target(
                     name: "MyApp",

@@ -9,6 +9,7 @@
 - Fix `0` and `1` in JSON specs becoming `NO` and `YES` in build settings and scheme environment variables. They are now kept as numbers, like in YAML. JSON specs that relied on this should use `true` and `false` instead #1706 @Shubzd
 - Fix targets without a `type` generating a project that Xcode can't open. Generation now fails with an error unless the target is a legacy target with a `legacy.toolPath` #1691 @leaneiro
 - Fix `includes` also adding files whose names only start with an included name, for example `Foo.m` when only `Foo.mm` is included. If you relied on this, list those files in `includes` too #1692 @kremnyi
+- Fix schemes with `askForAppToLaunch` that build an app extension and its host app being generated as app schemes. They are now extension schemes that launch the extension, unless `run.executable` is set #1712 @theorymillar
 
 ## 2.49.1
 
