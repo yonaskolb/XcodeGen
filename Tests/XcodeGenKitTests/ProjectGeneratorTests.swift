@@ -264,6 +264,19 @@ class ProjectGeneratorTests: XCTestCase {
                 try expect(releaseSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "1,2"
             }
 
+            $0.it("lets project setting groups set the device family of iOS targets") {
+                let target = Target(name: "App", type: .application, platform: .iOS)
+                let project = Project(
+                    name: "test",
+                    targets: [target],
+                    settings: Settings(groups: ["iPhone"]),
+                    settingGroups: ["iPhone": ["TARGETED_DEVICE_FAMILY": "1"]]
+                )
+
+                let buildSettings = project.getTargetBuildSettings(target: target, config: project.configs[0])
+                try expect(buildSettings["TARGETED_DEVICE_FAMILY"]).beNil()
+            }
+
             $0.it("keeps the target device family over the project device family") {
                 let target = Target(name: "App", type: .application, platform: .iOS, settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "2"]))
                 let project = Project(name: "test", targets: [target], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
@@ -283,11 +296,13 @@ class ProjectGeneratorTests: XCTestCase {
             $0.it("keeps the device family preset of other platforms over the project device family") {
                 let watchApp = Target(name: "WatchApp", type: .application, platform: .watchOS)
                 let tvApp = Target(name: "TVApp", type: .application, platform: .tvOS)
-                let project = Project(name: "test", targets: [watchApp, tvApp], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
+                let visionApp = Target(name: "VisionApp", type: .application, platform: .visionOS)
+                let project = Project(name: "test", targets: [watchApp, tvApp, visionApp], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
 
                 let config = project.configs[0]
                 try expect(project.getTargetBuildSettings(target: watchApp, config: config)["TARGETED_DEVICE_FAMILY"]?.stringValue) == "4"
                 try expect(project.getTargetBuildSettings(target: tvApp, config: config)["TARGETED_DEVICE_FAMILY"]?.stringValue) == "3"
+                try expect(project.getTargetBuildSettings(target: visionApp, config: config)["TARGETED_DEVICE_FAMILY"]?.stringValue) == "7"
             }
 
             $0.it("keeps the SDKROOT and runpath presets over project settings") {
@@ -305,6 +320,7 @@ class ProjectGeneratorTests: XCTestCase {
                 let config = project.configs[0]
                 // the preset adds to the project runpaths through $(inherited)
                 try expect(project.getTargetBuildSettings(target: iOSApp, config: config)["LD_RUNPATH_SEARCH_PATHS"]?.arrayValue) == ["$(inherited)", "@executable_path/Frameworks"]
+                try expect(project.getTargetBuildSettings(target: iOSApp, config: config)["SDKROOT"]?.stringValue) == "iphoneos"
                 try expect(project.getTargetBuildSettings(target: macApp, config: config)["SDKROOT"]?.stringValue) == "macosx"
             }
 
