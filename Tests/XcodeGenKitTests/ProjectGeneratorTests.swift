@@ -1,7 +1,7 @@
 import PathKit
 import ProjectSpec
 import Spectre
-import XcodeGenKit
+@testable import XcodeGenKit
 import XcodeProj
 import XCTest
 import Yams
@@ -2060,6 +2060,42 @@ class ProjectGeneratorTests: XCTestCase {
                 ]
 
                 try expect(NSDictionary(dictionary: expectedInfoPlist).isEqual(to: infoPlist)).beTrue()
+            }
+
+            $0.it("generates info.plist with the package type of the product") {
+                let expectedPackageTypes: [(PBXProductType, String?)] = [
+                    (.application, "APPL"),
+                    (.onDemandInstallCapableApplication, "APPL"),
+                    (.messagesApplication, "APPL"),
+                    (.watchApp, "APPL"),
+                    (.watch2App, "APPL"),
+                    (.watch2AppContainer, "APPL"),
+                    (.framework, "FMWK"),
+                    (.staticFramework, "FMWK"),
+                    (.bundle, "BNDL"),
+                    (.unitTestBundle, "BNDL"),
+                    (.uiTestBundle, "BNDL"),
+                    (.xpcService, "XPC!"),
+                    (.appExtension, "XPC!"),
+                    (.extensionKitExtension, "XPC!"),
+                    (.intentsServiceExtension, "XPC!"),
+                    (.messagesExtension, "XPC!"),
+                    (.stickerPack, "XPC!"),
+                    (.tvExtension, "XPC!"),
+                    (.watchExtension, "XPC!"),
+                    (.watch2Extension, "XPC!"),
+                    (.xcodeExtension, "XPC!"),
+                    (.systemExtension, "SYSX"),
+                    (.driverExtension, "DEXT"),
+                    (.commandLineTool, nil),
+                    (.staticLibrary, nil),
+                ]
+
+                for (type, packageType) in expectedPackageTypes {
+                    let target = Target(name: "", type: type, platform: .iOS)
+                    let properties = InfoPlistGenerator().generateProperties(for: target)
+                    try expect(properties["CFBundlePackageType"] as? String) == packageType
+                }
             }
 
             $0.it("generates local swift packages with multiple products") {
