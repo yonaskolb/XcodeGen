@@ -2628,6 +2628,37 @@ class SourceGeneratorTests: XCTestCase {
 
                     try expect(pbxProj.rootObject!.attributes["knownAssetTags"]?.arrayValue) == ["tag1", "tag2", "tag3"]
                 }
+
+                $0.it("adds resource tags from file types to known asset tags") {
+                    let directories = """
+                    A:
+                        - level.lvl
+                        - video.mp4
+                    """
+                    try createDirectories(directories)
+
+                    let target = Target(
+                        name: "Test",
+                        type: .application,
+                        platform: .iOS,
+                        sources: [
+                            TargetSource(path: "A/level.lvl"),
+                            TargetSource(path: "A/video.mp4", buildPhase: .resources, resourceTags: ["videos"]),
+                        ]
+                    )
+
+                    let project = Project(basePath: directoryPath, name: "Test", targets: [target], options: .init(fileTypes: [
+                        "lvl": FileType(buildPhase: .resources, resourceTags: ["levels"]),
+                        "unused": FileType(buildPhase: .resources, resourceTags: ["unused"]),
+                    ]))
+
+                    let pbxProj = try project.generatePbxProj()
+
+                    let fileReference = try unwrap(pbxProj.getFileReference(paths: ["A", "level.lvl"], names: ["A", "level.lvl"]))
+                    let buildFile = try unwrap(pbxProj.buildFiles.first(where: { $0.file === fileReference }))
+                    try expect(buildFile.settings?["ASSET_TAGS"]?.arrayValue) == ["levels"]
+                    try expect(pbxProj.rootObject?.attributes["knownAssetTags"]?.arrayValue) == ["levels", "videos"]
+                }
                 
                 $0.it("Detects all locales present in a String Catalog") {
                     /// This is a catalog with gaps:

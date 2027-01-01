@@ -289,7 +289,7 @@ public class PBXProjGenerator {
             .map { target in
                 target.sources.map { $0.resourceTags }.flatMap { $0 }
             }.flatMap { $0 }
-        ).sorted()
+        ).union(sourceGenerator.knownAssetTags).sorted()
 
         var projectAttributes: [String: ProjectAttribute] = [
             "BuildIndependentTargetsInParallel": "YES"
