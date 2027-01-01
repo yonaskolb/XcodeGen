@@ -1090,7 +1090,13 @@ public class PBXProjGenerator {
         var buildPhases: [PBXBuildPhase] = []
 
         func getBuildFilesForSourceFiles(_ sourceFiles: [SourceFile]) -> [PBXBuildFile] {
-            sourceFiles
+            // Overlapping sources can add a localised file both in a variant group and on its own.
+            let variantGroupChildren = Set(sourceFiles
+                .compactMap { $0.fileReference as? PBXVariantGroup }
+                .filter { sourceGenerator.isWithoutBaseLocalisation($0) }
+                .flatMap { $0.children.map { ObjectIdentifier($0) } })
+            return sourceFiles
+                .filter { !variantGroupChildren.contains(ObjectIdentifier($0.fileReference)) }
                 .reduce(into: [SourceFile]()) { output, sourceFile in
                     if !output.contains(where: { $0.fileReference === sourceFile.fileReference }) {
                         output.append(sourceFile)
