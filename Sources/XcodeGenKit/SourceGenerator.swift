@@ -17,8 +17,11 @@ class SourceGenerator {
     private let projectDirectory: Path?
     private var fileReferencesByPath: [String: PBXFileElement] = [:]
     private var groupsByPath: [Path: PBXGroup] = [:]
-    private var variantGroupsByPath: [Path: PBXVariantGroup] = [:]
+    private var variantGroupsByPath: [String: PBXVariantGroup] = [:]
     private var variantGroupsWithoutBaseLocalisation: Set<ObjectIdentifier> = []
+    private var directVariantGroups: Set<ObjectIdentifier> = []
+    private var baseLocalisedFilePaths: Set<String> = []
+    private var localizedChildPaths: [ObjectIdentifier: (path: Path, name: String)] = [:]
     private var syncedGroupsByPath: [String: PBXFileSystemSynchronizedRootGroup] = [:]
     // File groups are generated before the target sources populate syncedGroupsByPath.
     private lazy var syncedFolderSources: [Path: TargetSource] = {
@@ -393,7 +396,9 @@ class SourceGenerator {
             let isParentOfBasePath = isOutOfBasePath && ((try? path.isParent(of: project.basePath)) == true)
 
             // has no valid parent paths
-            let isRootPath = (isBaseGroup && isOutOfBasePath && isParentOfBasePath) || path.parent() == project.basePath
+            let isRootPath = (isBaseGroup && isOutOfBasePath && isParentOfBasePath)
+                || path.simplifyingParentDirectoryReferences() == project.basePath.simplifyingParentDirectoryReferences()
+                || path.parent() == project.basePath
 
             // is a top level group in the project
             let isTopLevelGroup = !hasCustomParent && ((isBaseGroup && !createIntermediateGroups) || isRootPath || isParentOfBasePath)
@@ -437,18 +442,56 @@ class SourceGenerator {
         }
     }
 
+    private func matchingBaseLocalizedPath(for filePath: Path, in grandParentPath: Path) -> Path? {
+        guard filePath.extension == "strings" else { return nil }
+        let developmentLanguage = NSLocale.canonicalLanguageIdentifier(from: project.options.developmentLanguage ?? "en")
+        let candidateBaseDirs = [grandParentPath + "Base.lproj", grandParentPath + "\(developmentLanguage).lproj"]
+        guard let baseDir = candidateBaseDirs.first(where: { $0.isDirectory }) else { return nil }
+
+        let exactMatch = baseDir + filePath.lastComponent
+        if exactMatch.exists {
+            return exactMatch
+        }
+
+        let targetStem = filePath.lastComponentWithoutExtension
+        return (try? baseDir.children())?
+            .filter {
+                $0.lastComponentWithoutExtension == targetStem
+                    && $0.extension != "strings"
+                    && $0.extension != "stringsdict"
+            }
+            .sorted()
+            .first
+    }
+
+    private func variantGroupKey(path: Path, inPath: Path) -> String {
+        let basePath = matchingBaseLocalizedPath(for: path, in: inPath) ?? path
+        return (inPath + basePath.lastComponent).simplifyingParentDirectoryReferences().string.lowercased()
+    }
+
+    private func recomputeVariantGroupChildrenPaths(in element: PBXFileElement) {
+        guard let variantGroup = element as? PBXVariantGroup else { return }
+        for child in variantGroup.children {
+            if let info = localizedChildPaths[ObjectIdentifier(child)] {
+                try? makePathRelative(for: child, at: info.path, name: info.name)
+            }
+        }
+    }
+
     /// Creates a variant group or returns an existing one at the path
-    private func getVariantGroup(path: Path, inPath: Path) -> PBXVariantGroup {
+    private func getVariantGroup(path: Path, inPath: Path, name: String? = nil) -> PBXVariantGroup {
+        let canonicalFile = matchingBaseLocalizedPath(for: path, in: inPath) ?? path
+        let key = (inPath + canonicalFile.lastComponent).simplifyingParentDirectoryReferences().string.lowercased()
         let variantGroup: PBXVariantGroup
-        if let cachedGroup = variantGroupsByPath[path] {
+        if let cachedGroup = variantGroupsByPath[key] {
             variantGroup = cachedGroup
         } else {
             let group = PBXVariantGroup(
                 sourceTree: .group,
-                name: path.lastComponent
+                name: name ?? canonicalFile.lastComponent
             )
             variantGroup = addObject(group)
-            variantGroupsByPath[path] = variantGroup
+            variantGroupsByPath[key] = variantGroup
         }
         return variantGroup
     }
@@ -768,11 +811,18 @@ class SourceGenerator {
             for filePath in filePaths {
                 // another target with a different base localisation may already have grouped this file
                 let fileReference = getLocalisedFileReference(path: filePath, inPath: path)
-                if variantGroupsByPath[filePath] == nil, parentGroupByElement[ObjectIdentifier(fileReference)] is PBXVariantGroup {
+                let normalizedFilePath = filePath.simplifyingParentDirectoryReferences().string.lowercased()
+                let cachedGroup = variantGroupsByPath[variantGroupKey(path: filePath, inPath: path)]
+                let isOwnBaseOrDirect = cachedGroup.map {
+                    directVariantGroups.contains(ObjectIdentifier($0))
+                        || baseLocalisedFilePaths.contains(normalizedFilePath)
+                } ?? false
+                if !isOwnBaseOrDirect, parentGroupByElement[ObjectIdentifier(fileReference)] is PBXVariantGroup {
                     continue
                 }
 
                 let variantGroup = getVariantGroup(path: filePath, inPath: path)
+                baseLocalisedFilePaths.insert(normalizedFilePath)
                 groupChildren.append(variantGroup)
                 baseLocalisationVariantGroups.append(variantGroup)
 
@@ -794,19 +844,37 @@ class SourceGenerator {
             for filePath in filePaths {
                 // find base localisation variant group
                 // ex: Foo.strings will be added to Foo.strings or Foo.storyboard variant group
-                let variantGroup = baseLocalisationVariantGroups
-                    .first {
-                        Path($0.name!).lastComponent == filePath.lastComponent
-
-                    } ?? baseLocalisationVariantGroups.first {
-                        Path($0.name!).lastComponentWithoutExtension == filePath.lastComponentWithoutExtension
-                    }
+                let variantGroup = baseLocalisationVariantGroups.first {
+                    Path($0.name!).lastComponent == filePath.lastComponent
+                } ?? baseLocalisationVariantGroups.first {
+                    Path($0.name!).lastComponentWithoutExtension == filePath.lastComponentWithoutExtension
+                } ?? variantGroupsByPath[variantGroupKey(path: filePath, inPath: path)].flatMap {
+                    directVariantGroups.contains(ObjectIdentifier($0)) ? $0 : nil
+                }
 
                 if let variantGroup = variantGroup {
                     let fileReference = getLocalisedFileReference(path: filePath, inPath: path)
+                    let localisationName = filePath.parent().lastComponentWithoutExtension
+                    localizedChildPaths[ObjectIdentifier(fileReference)] = (filePath, localisationName)
                     if !variantGroup.children.contains(fileReference) {
-                        variantGroup.children.append(fileReference)
+                        if localisedDirectory == baseLocalisedDirectory {
+                            variantGroup.children.insert(fileReference, at: 0)
+                        } else {
+                            variantGroup.children.append(fileReference)
+                        }
                         setParentIfNeeded(variantGroup, of: fileReference)
+                    }
+                    if variantGroup.parent != nil || rootGroups.contains(variantGroup) {
+                        try makePathRelative(for: fileReference, at: filePath, name: localisationName)
+                    }
+                    if !allSourceFiles.contains(where: { $0.fileReference === variantGroup }) {
+                        allSourceFiles.append(generateSourceFile(
+                            targetType: targetType,
+                            targetSource: targetSource,
+                            path: filePath,
+                            fileReference: variantGroup,
+                            buildPhases: buildPhases
+                        ))
                     }
                 } else {
                     filesWithoutBaseLocalisation[filePath.lastComponent, default: []].append(filePath)
@@ -857,6 +925,9 @@ class SourceGenerator {
         if createIntermediateGroups && !hasCustomParent && !isInsideCustomParent {
             createIntermediaGroups(for: group, at: path)
         }
+        for child in group.children where child is PBXVariantGroup {
+            recomputeVariantGroupChildrenPaths(in: child)
+        }
 
         groups.insert(group, at: 0)
         return (allSourceFiles, groups)
@@ -900,7 +971,68 @@ class SourceGenerator {
             sourceFiles.append(sourceFile)
             sourceReference = fileReference
         case .file:
-            let parentPath = path.parent()
+            let normalizedPath = path.simplifyingParentDirectoryReferences()
+            let parentPath = normalizedPath.parent()
+            let existingFileReference = fileReferencesByPath[normalizedPath.string.lowercased()]
+            let isAlreadyPlainGroupChild = existingFileReference.map {
+                !($0.parent is PBXVariantGroup) && parentGroupByElement[ObjectIdentifier($0)] != nil
+            } ?? false
+
+            if parentPath.extension == "lproj" && !isAlreadyPlainGroupChild {
+                let locale = parentPath.lastComponentWithoutExtension
+                let grandParentPath = parentPath.parent()
+                knownRegions.insert(locale)
+
+                let variantGroup: PBXVariantGroup
+                if let existingVariantGroup = existingFileReference?.parent as? PBXVariantGroup {
+                    variantGroup = existingVariantGroup
+                } else {
+                    let isNew = variantGroupsByPath[variantGroupKey(path: normalizedPath, inPath: grandParentPath)] == nil
+                    variantGroup = getVariantGroup(path: normalizedPath, inPath: grandParentPath, name: targetSource.name)
+                    if isNew {
+                        directVariantGroups.insert(ObjectIdentifier(variantGroup))
+                    }
+                }
+                let fileReference = getFileReference(path: normalizedPath, inPath: grandParentPath, name: locale)
+                localizedChildPaths[ObjectIdentifier(fileReference)] = (normalizedPath, locale)
+
+                if !variantGroup.children.contains(fileReference) {
+                    variantGroup.children.append(fileReference)
+                    setParentIfNeeded(variantGroup, of: fileReference)
+                }
+
+                let sourceFile = generateSourceFile(
+                    targetType: targetType,
+                    targetSource: targetSource,
+                    path: normalizedPath,
+                    fileReference: variantGroup,
+                    buildPhases: buildPhases
+                )
+                sourceFiles.append(sourceFile)
+
+                if parentGroupByElement[ObjectIdentifier(variantGroup)] == nil {
+                    if hasCustomParent {
+                        createParentGroups(customParentGroups, for: variantGroup)
+                    } else if grandParentPath == project.basePath.simplifyingParentDirectoryReferences() {
+                        rootGroups.insert(variantGroup)
+                    } else {
+                        let parentGroup = getGroup(
+                            path: grandParentPath,
+                            mergingChildren: [variantGroup],
+                            createIntermediateGroups: createIntermediateGroups,
+                            hasCustomParent: hasCustomParent,
+                            isBaseGroup: true
+                        )
+                        if createIntermediateGroups {
+                            createIntermediaGroups(for: parentGroup, at: grandParentPath)
+                            try makePathRelative(for: parentGroup, at: grandParentPath)
+                        }
+                    }
+                }
+                try makePathRelative(for: fileReference, at: normalizedPath, name: locale)
+                return sourceFiles
+            }
+
             let fileReference = getFileReference(path: path, inPath: parentPath, name: targetSource.name)
 
             let sourceFile = generateSourceFile(targetType: targetType, targetSource: targetSource, path: path, buildPhases: buildPhases)
