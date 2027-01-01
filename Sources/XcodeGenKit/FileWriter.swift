@@ -44,13 +44,24 @@ public class FileWriter {
         }
     }
 
-    /// The files that generation writes: the project file and every target's Info.plist and entitlements
+    /// The project file, generated plists and shared schemes.
     public func outputPaths(projectPath: Path? = nil) -> [Path] {
         let projectPath = projectPath ?? project.defaultProjectPath
         let plistPaths = project.targets.flatMap { target in
             [target.info, target.entitlements].compactMap { $0 }.map { plistPath($0.path) }
         }
-        return [project.projectFileFormat.projectFilePath(in: projectPath)] + plistPaths
+        let sharedData = XCSharedData.path(projectPath)
+        var schemeNames = project.schemes.filter { $0.management?.shared != false }.map(\.name)
+        for target in project.projectTargets {
+            guard let scheme = target.scheme, scheme.management?.shared != false else { continue }
+            if scheme.configVariants.isEmpty {
+                schemeNames.append(target.name)
+            } else {
+                schemeNames += scheme.configVariants.map { "\(target.name) \($0)" }
+            }
+        }
+        let schemePaths = schemeNames.map { XCScheme.path(sharedData, schemeName: $0) }
+        return [project.projectFileFormat.projectFilePath(in: projectPath)] + plistPaths + schemePaths
     }
 
     /// The generated files that don't exist on disk. If any are missing the project needs to be generated, even if the spec hasn't changed
