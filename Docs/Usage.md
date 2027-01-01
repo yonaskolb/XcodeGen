@@ -30,6 +30,8 @@ XcodeGen will apply settings to a target or project level by merging different m
 
 The values from [xcconfig files](#xcconfig-files) will then sit a level above this. Note that as a convenience, any settings in an xcconfig file will also overwrite any settings from [Setting Presets](#setting-presets)
 
+Similarly, a `TARGETED_DEVICE_FAMILY` in the project [Settings](#settings) will overwrite the `1,2` device family preset of iOS targets without `supportedDestinations`.
+
 >Note that when defining build settings you need to know the write name and value. In Xcode build settings are shown by default with a nicely formatted title and value. To be able to see what the actual build setting names and values are make sure you're in a `Build Settings` tab and go `Editor -> Show Setting Titles` and also `Editor -> Show Definitions`. This will then give you the actual names and values that XcodeGen expects.
 
 ### Setting Presets
