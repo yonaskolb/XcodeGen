@@ -541,6 +541,7 @@ class SpecLoadingTests: XCTestCase {
                                 "environmentVariables": ["ANY_VAR": "1"],
                                 "commandLineArguments": ["-arg": true],
                                 "testTargets": [["name": "App", "parallelizable": true]],
+                                "coverageTargets": ["App", ["package": "MyPackage"], ["package": "MyPackage/MyTarget"]],
                             ],
                         ],
                     ],
@@ -548,6 +549,9 @@ class SpecLoadingTests: XCTestCase {
                         "App": [
                             "templates": ["BaseScheme"],
                             "run": ["environmentVariables": [["variable": "VAR", "value": "1", "isEnabled": false]]],
+                            "test": [
+                                "coverageTargets": ["App", ["package": "MyPackage"], ["package": "MyPackage/MyTarget"]],
+                            ],
                         ],
                     ],
                 ])
@@ -2002,6 +2006,86 @@ class SpecLoadingTests: XCTestCase {
 
                 let parsedTarget = try Target(name: "test", jsonDictionary: target)
                 try expect(parsedTarget.buildToolPlugins) == expectedBuildToolPlugins
+            }
+        }
+    }
+
+    func testTestableTargetReference() {
+        describe {
+            $0.it("parses package, project, and local references in Scheme.Test and TargetScheme") {
+                let coverageEntries: [Any] = [
+                    ["package": "MyPackage"],
+                    ["package": "MyPackage/MyTarget"],
+                    ["project": "ExternalProject/Target"],
+                    ["local": "MyTarget"],
+                ]
+                let expected: [TestableTargetReference] = [
+                    TestableTargetReference(name: "MyPackage", location: .package("MyPackage")),
+                    TestableTargetReference(name: "MyTarget", location: .package("MyPackage")),
+                    TestableTargetReference(name: "Target", location: .project("ExternalProject")),
+                    TestableTargetReference(name: "MyTarget", location: .local),
+                ]
+
+                let schemeTest = try Scheme.Test(jsonDictionary: ["coverageTargets": coverageEntries, "targets": coverageEntries])
+                try expect(schemeTest.coverageTargets) == expected
+                try expect(schemeTest.targets.map(\.targetReference)) == expected
+
+                let targetScheme = try TargetScheme(jsonDictionary: ["coverageTargets": coverageEntries, "testTargets": coverageEntries])
+                try expect(targetScheme.coverageTargets) == expected
+                try expect(targetScheme.testTargets.map(\.targetReference)) == expected
+            }
+
+            $0.it("throws invalidTargetReference for malformed references") {
+                let invalidDicts: [JSONDictionary] = [
+                    ["package": ""],
+                    ["package": "/"],
+                    ["package": "MyPackage/"],
+                    ["package": "/MyTarget"],
+                    ["package": "A/B/C"],
+                    ["project": "ExternalProject"],
+                    ["project": ""],
+                    ["project": "A/"],
+                    ["project": "/B"],
+                    ["project": "A/B/C"],
+                    ["local": ""],
+                ]
+                let invalidStrings = ["MyProject/", "/MyTarget", "", "A/B/C"]
+
+                for dict in invalidDicts {
+                    try expectError(SpecParsingError.invalidTargetReference((dict.values.first as? String) ?? "")) {
+                        _ = try TestableTargetReference(jsonDictionary: dict)
+                    }
+                    try expectError(SpecParsingError.invalidTargetReference((dict.values.first as? String) ?? "")) {
+                        _ = try Scheme.Test(jsonDictionary: ["coverageTargets": [dict]])
+                    }
+                    try expectError(SpecParsingError.invalidTargetReference((dict.values.first as? String) ?? "")) {
+                        _ = try Scheme.Test(jsonDictionary: ["targets": [dict]])
+                    }
+                    try expectError(SpecParsingError.invalidTargetReference((dict.values.first as? String) ?? "")) {
+                        _ = try TargetScheme(jsonDictionary: ["coverageTargets": [dict]])
+                    }
+                    try expectError(SpecParsingError.invalidTargetReference((dict.values.first as? String) ?? "")) {
+                        _ = try TargetScheme(jsonDictionary: ["testTargets": [dict]])
+                    }
+                }
+
+                for string in invalidStrings {
+                    try expectError(SpecParsingError.invalidTargetReference(string)) {
+                        _ = try TestableTargetReference(string)
+                    }
+                    try expectError(SpecParsingError.invalidTargetReference(string)) {
+                        _ = try Scheme.Test(jsonDictionary: ["coverageTargets": [string]])
+                    }
+                    try expectError(SpecParsingError.invalidTargetReference(string)) {
+                        _ = try Scheme.Test(jsonDictionary: ["targets": [string]])
+                    }
+                    try expectError(SpecParsingError.invalidTargetReference(string)) {
+                        _ = try TargetScheme(jsonDictionary: ["coverageTargets": [string]])
+                    }
+                    try expectError(SpecParsingError.invalidTargetReference(string)) {
+                        _ = try TargetScheme(jsonDictionary: ["testTargets": [string]])
+                    }
+                }
             }
         }
     }

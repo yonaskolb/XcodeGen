@@ -663,11 +663,10 @@ extension Scheme.Test: JSONObjectConvertible {
             coverageTargets = try coverages.enumerated().compactMap { index, target in
                 if let string = target as? String {
                     return try TestableTargetReference(string)
-                } else if let dictionary = target as? JSONDictionary,
-                          let target: TestableTargetReference = try? KeyAccessTracking.scope(dictionary, at: ["coverageTargets", .index(index)], {
-                              try .init(jsonDictionary: dictionary)
-                          }) {
-                    return target
+                } else if let dictionary = target as? JSONDictionary {
+                    return try KeyAccessTracking.scope(dictionary, at: ["coverageTargets", .index(index)]) {
+                        try TestableTargetReference(jsonDictionary: dictionary)
+                    }
                 } else {
                     return nil
                 }
@@ -726,7 +725,12 @@ extension Scheme.Test: JSONEncodable {
             "config": config,
             "language": language,
             "region": region,
-            "coverageTargets": coverageTargets.map { $0.reference },
+            "coverageTargets": coverageTargets.map { target -> Any in
+                if case .package = target.location {
+                    return target.toJSONValue()
+                }
+                return target.reference
+            },
             "macroExpansion": macroExpansion
         ]
 
@@ -784,11 +788,14 @@ extension Scheme.Test.TestTarget: JSONObjectConvertible {
         if let name: String = jsonDictionary.json(atKeyPath: "name")  {
             targetReference = try TestableTargetReference(name)
         } else if let local: String = jsonDictionary.json(atKeyPath: "local") {
+            guard !local.isEmpty else {
+                throw SpecParsingError.invalidTargetReference(local)
+            }
             self.targetReference = TestableTargetReference.local(local)
         } else if let project: String = jsonDictionary.json(atKeyPath: "project") {
-            self.targetReference = TestableTargetReference.project(project)
+            self.targetReference = try TestableTargetReference(project: project)
         } else if let package: String = jsonDictionary.json(atKeyPath: "package") {
-            self.targetReference = TestableTargetReference.package(package)
+            self.targetReference = try TestableTargetReference(package: package)
         } else {
             self.targetReference = try jsonDictionary.json(atKeyPath: "target")
         }
@@ -805,12 +812,18 @@ extension Scheme.Test.TestTarget: JSONEncodable {
     public func toJSONValue() -> Any {
         if randomExecutionOrder == Scheme.Test.TestTarget.randomExecutionOrderDefault,
             parallelizable == Scheme.Test.TestTarget.parallelizableDefault {
+            if case .package = targetReference.location {
+                return targetReference.toJSONValue()
+            }
             return targetReference.reference
         }
 
-        var dict: JSONDictionary = [
-            "name": targetReference.reference,
-        ]
+        var dict: JSONDictionary = [:]
+        if case .package = targetReference.location {
+            dict["package"] = targetReference.reference
+        } else {
+            dict["name"] = targetReference.reference
+        }
 
         if randomExecutionOrder != Scheme.Test.TestTarget.randomExecutionOrderDefault {
             dict["randomExecutionOrder"] = randomExecutionOrder

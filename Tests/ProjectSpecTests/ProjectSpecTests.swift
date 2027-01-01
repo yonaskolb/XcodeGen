@@ -1077,6 +1077,38 @@ class ProjectSpecTests: XCTestCase {
 
                 try expect(proj) == restoredProj
             }
+
+            $0.it("preserves package location in coverageTargets and testTargets on round-trip") {
+                let packageTargetSameName = TestableTargetReference(name: "MyPackage", location: .package("MyPackage"))
+                let packageTargetExplicit = TestableTargetReference(name: "MyTarget", location: .package("MyPackage"))
+                let projectTarget = TestableTargetReference(name: "ExtTarget", location: .project("External"))
+                let localTarget = TestableTargetReference(name: "App", location: .local)
+
+                let targetScheme = TargetScheme(
+                    testTargets: [
+                        Scheme.Test.TestTarget(targetReference: packageTargetSameName),
+                        Scheme.Test.TestTarget(targetReference: packageTargetExplicit, parallelizable: true),
+                    ],
+                    gatherCoverageData: true,
+                    coverageTargets: [localTarget, projectTarget, packageTargetSameName, packageTargetExplicit]
+                )
+                let encodedTargetScheme = try unwrap(targetScheme.toJSONValue() as? [String: Any])
+                let decodedTargetScheme = try TargetScheme(jsonDictionary: encodedTargetScheme)
+                try expect(decodedTargetScheme) == targetScheme
+
+                let schemeTest = Scheme.Test(
+                    config: "Debug",
+                    gatherCoverageData: true,
+                    coverageTargets: [localTarget, projectTarget, packageTargetSameName, packageTargetExplicit],
+                    targets: [
+                        Scheme.Test.TestTarget(targetReference: packageTargetSameName),
+                        Scheme.Test.TestTarget(targetReference: packageTargetExplicit, parallelizable: true),
+                    ]
+                )
+                let encodedSchemeTest = try unwrap(schemeTest.toJSONValue() as? [String: Any?])
+                let decodedSchemeTest = try Scheme.Test(jsonDictionary: encodedSchemeTest.compactMapValues { $0 })
+                try expect(decodedSchemeTest) == schemeTest
+            }
         }
     }
 }
