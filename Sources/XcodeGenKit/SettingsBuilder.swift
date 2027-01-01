@@ -158,6 +158,14 @@ extension Project {
         return nil
     }
 
+    /// The `INFOPLIST_FILE` from the target's own xcconfig file, unless `settings` or `info` in the spec override it
+    func getConfigFileInfoPlist(target: Target, config: Config) -> String? {
+        guard target.info == nil,
+            getTargetBuildSettings(target: target, config: config)["INFOPLIST_FILE"] == nil,
+            let configFilePath = target.configFiles[config.name] else { return nil }
+        return loadConfigFileBuildSettings(path: configFilePath)?["INFOPLIST_FILE"]?.stringValue
+    }
+
     public func getBoolBuildSetting(_ setting: String, target: ProjectTarget, config: Config) -> Bool? {
         getCombinedBuildSetting(setting, target: target, config: config)?.boolValue
     }

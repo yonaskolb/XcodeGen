@@ -2092,6 +2092,91 @@ class SourceGeneratorTests: XCTestCase {
                 try pbxProj.expectFile(paths: ["D", "Info-Production.plist"], buildPhase: .resources)
             }
 
+            $0.it("leaves INFOPLIST_FILE to the target's xcconfig file") {
+                try createDirectories("""
+                  A:
+                    - Info.plist
+                    - Info-Debug.plist
+                  B:
+                    - Info.plist
+                  C:
+                    - Info.plist
+                  D:
+                    - Info.plist
+                  Configs:
+                    - A.xcconfig
+                    - B.xcconfig
+                    - C.xcconfig
+                    - D.xcconfig
+                """)
+                try (directoryPath + "Configs/A.xcconfig").write("INFOPLIST_FILE = A/Info-Debug.plist")
+                try (directoryPath + "Configs/B.xcconfig").write("INFOPLIST_FILE = $(SRCROOT)/B/Info.plist")
+                try (directoryPath + "Configs/C.xcconfig").write("INFOPLIST_FILE = C/Info.plist")
+                try (directoryPath + "Configs/D.xcconfig").write("INFOPLIST_FILE = ./D/Info.plist")
+
+                // The Info.plist found in the sources isn't used, but copying it would still clash with the app's Info.plist
+                let targetA = Target(
+                    name: "A",
+                    type: .application,
+                    platform: .iOS,
+                    configFiles: ["Debug": "Configs/A.xcconfig", "Release": "Configs/A.xcconfig"],
+                    sources: ["A"]
+                )
+
+                // The path needs expanding, so the Info.plist found in the sources is still kept out of the resources
+                let targetB = Target(
+                    name: "B",
+                    type: .application,
+                    platform: .iOS,
+                    configFiles: ["Debug": "Configs/B.xcconfig", "Release": "Configs/B.xcconfig"],
+                    sources: ["B"]
+                )
+
+                // The spec's own settings and info still win over the xcconfig file
+                let targetC = Target(
+                    name: "C",
+                    type: .application,
+                    platform: .iOS,
+                    settings: Settings(configSettings: ["Debug": ["INFOPLIST_FILE": "C/Settings.plist"]]),
+                    configFiles: ["Debug": "Configs/C.xcconfig", "Release": "Configs/C.xcconfig"],
+                    sources: ["C"],
+                    info: Plist(path: "C/Generated.plist")
+                )
+
+                // Only Debug has an xcconfig file, so Release still uses the Info.plist found in the sources
+                let targetD = Target(
+                    name: "D",
+                    type: .application,
+                    platform: .iOS,
+                    configFiles: ["Debug": "Configs/D.xcconfig"],
+                    sources: ["D"]
+                )
+
+                let project = Project(basePath: directoryPath.absolute(), name: "Test", targets: [targetA, targetB, targetC, targetD])
+                let pbxProj = try project.generatePbxProj()
+
+                func infoPlistFile(_ target: String, _ config: String) throws -> String? {
+                    let configs = try unwrap(pbxProj.nativeTargets.first { $0.name == target }?.buildConfigurationList?.buildConfigurations)
+                    return try unwrap(configs.first { $0.name == config }).buildSettings["INFOPLIST_FILE"]?.stringValue
+                }
+
+                try expect(infoPlistFile("A", "Debug")).to.beNil()
+                try expect(infoPlistFile("A", "Release")).to.beNil()
+                try pbxProj.expectFile(paths: ["A", "Info.plist"], buildPhase: BuildPhaseSpec.none)
+                try pbxProj.expectFile(paths: ["A", "Info-Debug.plist"], buildPhase: BuildPhaseSpec.none)
+
+                try expect(infoPlistFile("B", "Debug")).to.beNil()
+                try expect(infoPlistFile("B", "Release")).to.beNil()
+                try pbxProj.expectFile(paths: ["B", "Info.plist"], buildPhase: BuildPhaseSpec.none)
+
+                try expect(infoPlistFile("C", "Debug")) == "C/Settings.plist"
+                try expect(infoPlistFile("C", "Release")) == "C/Generated.plist"
+
+                try expect(infoPlistFile("D", "Debug")).to.beNil()
+                try expect(infoPlistFile("D", "Release")) == "D/Info.plist"
+                try pbxProj.expectFile(paths: ["D", "Info.plist"], buildPhase: BuildPhaseSpec.none)
+            }
+
             $0.it("sets file type properties") {
                 let directories = """
                   A:

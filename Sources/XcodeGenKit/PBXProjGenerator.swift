@@ -701,7 +701,12 @@ public class PBXProjGenerator {
         let carthageDependencies = carthageResolver.dependencies(for: target)
 
         let infoPlistFiles: [Config: String] = getInfoPlists(for: target)
-        let sourceFileBuildPhaseOverrideSequence: [(Path, BuildPhaseSpec)] = Set(infoPlistFiles.values).map({ (project.basePath + $0, .none) })
+        // Paths in xcconfig files aren't expanded, so a path with variables just won't match a source file
+        let configFileInfoPlists = project.configs
+            .compactMap { project.getConfigFileInfoPlist(target: target, config: $0) }
+            .filter { (project.basePath + $0).isFile }
+        let infoPlistPaths = Set((infoPlistFiles.values + configFileInfoPlists).map { project.basePath + $0 })
+        let sourceFileBuildPhaseOverrideSequence: [(Path, BuildPhaseSpec)] = infoPlistPaths.map({ ($0, .none) })
         let sourceFileBuildPhaseOverrides = Dictionary(uniqueKeysWithValues: sourceFileBuildPhaseOverrideSequence)
         let sourceFiles = try sourceGenerator.getAllSourceFiles(targetType: target.type, sources: target.sources, buildPhases: sourceFileBuildPhaseOverrides)
             .sorted { $0.path.lastComponent < $1.path.lastComponent }
@@ -1353,8 +1358,8 @@ public class PBXProjGenerator {
                 buildSettings["CODE_SIGN_ENTITLEMENTS"] = .string(entitlements.path)
             }
 
-            // Set INFOPLIST_FILE based on the resolved value
-            if let infoPlistFile = infoPlistFiles[config] {
+            // Set INFOPLIST_FILE based on the resolved value, unless that would override the target's xcconfig file
+            if let infoPlistFile = infoPlistFiles[config], project.getConfigFileInfoPlist(target: target, config: config) == nil {
                 buildSettings["INFOPLIST_FILE"] = .string(infoPlistFile)
             }
 
@@ -1484,7 +1489,7 @@ public class PBXProjGenerator {
                 path: sourceFile.path,
                 target: target,
                 targetObject: targetObject,
-                infoPlistFiles: infoPlistFiles
+                infoPlistPaths: infoPlistPaths
             )
             return syncedGroup
         }
@@ -1498,7 +1503,7 @@ public class PBXProjGenerator {
         path syncedPath: Path,
         target: Target,
         targetObject: PBXTarget,
-        infoPlistFiles: [Config: String]
+        infoPlistPaths: Set<Path>
     ) {
         guard let targetSource = target.sources.first(where: {
             (project.basePath + $0.path).normalize() == syncedPath
@@ -1509,9 +1514,8 @@ public class PBXProjGenerator {
                 .compactMap { sourceGenerator.syncedFolderExceptionKey(for: $0, in: syncedPath) }
         )
 
-        for infoPlistPath in Set(infoPlistFiles.values) {
-            let relative = try? (project.basePath + infoPlistPath).normalize()
-                .relativePath(from: syncedPath)
+        for infoPlistPath in infoPlistPaths {
+            let relative = try? infoPlistPath.normalize().relativePath(from: syncedPath)
             if let rel = relative?.string, !rel.hasPrefix("..") {
                 exceptions.insert(rel)
             }
