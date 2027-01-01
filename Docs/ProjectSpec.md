@@ -903,7 +903,7 @@ This is a convenience used to automatically generate schemes for a target based 
 - [x] **configVariants**: **[String]** - This generates a scheme for each entry, using configs that contain the name with debug and release variants. This is useful for having different environment schemes.
 - [ ] **testTargets**: **[[Test Target](#test-target)]** - a list of test targets that should be included in the scheme. These will be added to the build targets and the test entries. Each entry can either be a simple string, or a [Test Target](#test-target)
 - [ ] **gatherCoverageData**: **Bool** - a boolean that indicates if this scheme should gather coverage data. This defaults to false
-- [ ] **coverageTargets**: **[[Testable Target Reference](#testable-target-reference) - a list of targets to gather code coverage. Each entry can either be a simple string, a string using [Project Reference](#project-reference) or [Testable Target Reference](#testable-target-reference)
+- [ ] **coverageTargets**: **[[Testable Target Reference](#testable-target-reference)]** - a list of targets to gather code coverage. Each entry can either be a simple string, a string using [Project Reference](#project-reference) or [Testable Target Reference](#testable-target-reference)
 - [ ] **disableMainThreadChecker**: **Bool** - a boolean that indicates if this scheme should disable the Main Thread Checker. This defaults to false
 - [ ] **stopOnEveryMainThreadCheckerIssue**: **Bool** - a boolean that indicates if this scheme should stop at every Main Thread Checker issue. This defaults to false
 - [ ] **disableThreadPerformanceChecker**: **Bool** - a boolean that indicates if this scheme should disable the Thread Performance Checker. This defaults to false
@@ -1122,9 +1122,17 @@ As syntax sugar, you can also specify **[Testable Target Reference](#testable-ta
 
 #### Testable Target Reference
 A Testable Target Reference can be one of 3 types:
-- `package: {local-swift-package-name}/{target-name}`: Name of local swift package and its target.
-- `local: {target-name}`:  Name of local target.
-- `project: {project-reference-name}/{target-name}`:  Name of local swift package and its target.
+- `package: {local-swift-package-name}` or `package: {local-swift-package-name}/{target-name}`: Name of local swift package and its target. If `{target-name}` is omitted, it defaults to `{local-swift-package-name}`.
+- `local: {target-name}`: Name of local target.
+- `project: {project-reference-name}/{target-name}`: Name of project reference and its target.
+
+```yaml
+coverageTargets:
+  - MyApp
+  - package: MyPackage
+  - package: MyPackage/MyTarget
+  - project: ExternalProject/ExternalTarget
+```
 
 ### Archive Action
 

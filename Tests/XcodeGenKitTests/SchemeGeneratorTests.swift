@@ -623,6 +623,43 @@ class SchemeGeneratorTests: XCTestCase {
                 try expect(buildableReference.referencedContainer) == "container:../"
             }
 
+            $0.it("generates scheme with local swift package coverageTargets parsed from spec") {
+                let scheme = try Scheme(name: "PackageCoverage", jsonDictionary: [
+                    "build": [
+                        "targets": ["MyApp": "all"],
+                    ],
+                    "test": [
+                        "config": "Debug",
+                        "gatherCoverageData": true,
+                        "coverageTargets": [
+                            ["package": "MyPackage"],
+                            ["package": "MyPackage/MyTarget"],
+                        ],
+                    ],
+                ])
+                let project = Project(
+                    name: "ios_test",
+                    targets: [app, framework],
+                    schemes: [scheme],
+                    packages: ["MyPackage": .local(path: "../", group: nil, excludeFromProject: false)]
+                )
+                let xcodeProject = try project.generateXcodeProject()
+                let xcscheme = try unwrap(xcodeProject.sharedData?.schemes.first)
+                try expect(xcscheme.testAction?.codeCoverageEnabled) == true
+                let coverageTargets = try unwrap(xcscheme.testAction?.codeCoverageTargets)
+                try expect(coverageTargets.count) == 2
+
+                try expect(coverageTargets[0].blueprintIdentifier) == "MyPackage"
+                try expect(coverageTargets[0].blueprintName) == "MyPackage"
+                try expect(coverageTargets[0].buildableName) == "MyPackage"
+                try expect(coverageTargets[0].referencedContainer) == "container:../"
+
+                try expect(coverageTargets[1].blueprintIdentifier) == "MyTarget"
+                try expect(coverageTargets[1].blueprintName) == "MyTarget"
+                try expect(coverageTargets[1].buildableName) == "MyTarget"
+                try expect(coverageTargets[1].referencedContainer) == "container:../"
+            }
+
             $0.it("generates scheme capturing screenshots automatically and deleting on success") {
                 let xcscheme = try self.makeSnapshotScheme(
                     buildTarget: buildTarget,

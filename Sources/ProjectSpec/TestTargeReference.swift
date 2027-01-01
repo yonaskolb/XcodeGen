@@ -30,16 +30,39 @@ public struct TestableTargetReference: Hashable {
 
 extension TestableTargetReference {
     public init(_ string: String) throws {
-        let paths = string.split(separator: "/")
+        let paths = string.split(separator: "/", omittingEmptySubsequences: false)
         switch paths.count {
-        case 2:
+        case 2 where !paths[0].isEmpty && !paths[1].isEmpty:
             location = .project(String(paths[0]))
             name = String(paths[1])
-        case 1:
+        case 1 where !paths[0].isEmpty:
             location = .local
             name = String(paths[0])
         default:
             throw SpecParsingError.invalidTargetReference(string)
+        }
+    }
+
+    public init(project: String) throws {
+        let paths = project.split(separator: "/", omittingEmptySubsequences: false)
+        guard paths.count == 2, !paths[0].isEmpty, !paths[1].isEmpty else {
+            throw SpecParsingError.invalidTargetReference(project)
+        }
+        location = .project(String(paths[0]))
+        name = String(paths[1])
+    }
+
+    public init(package: String) throws {
+        let paths = package.split(separator: "/", omittingEmptySubsequences: false)
+        switch paths.count {
+        case 1 where !paths[0].isEmpty:
+            location = .package(String(paths[0]))
+            name = String(paths[0])
+        case 2 where !paths[0].isEmpty && !paths[1].isEmpty:
+            location = .package(String(paths[0]))
+            name = String(paths[1])
+        default:
+            throw SpecParsingError.invalidTargetReference(package)
         }
     }
 
@@ -48,13 +71,11 @@ extension TestableTargetReference {
     }
 
     public static func project(_ name: String) -> TestableTargetReference {
-        let paths = name.split(separator: "/")
-        return TestableTargetReference(name: String(paths[1]), location: .project(String(paths[0])))
+        try! TestableTargetReference(project: name)
     }
 
     public static func package(_ name: String) -> TestableTargetReference {
-        let paths = name.split(separator: "/")
-        return TestableTargetReference(name: String(paths[1]), location: .package(String(paths[0])))
+        try! TestableTargetReference(package: name)
     }
 }
 
@@ -82,16 +103,15 @@ extension TestableTargetReference: JSONObjectConvertible {
 
     public init(jsonDictionary: JSONDictionary) throws {
         if let project: String = jsonDictionary.json(atKeyPath: "project") {
-            let paths = project.split(separator: "/")
-            name = String(paths[1])
-            location = .project(String(paths[0]))
-        } else if let project: String = jsonDictionary.json(atKeyPath: "package") {
-            let paths = project.split(separator: "/")
-            name = String(paths[1])
-            location = .package(String(paths[0]))
+            try self.init(project: project)
+        } else if let package: String = jsonDictionary.json(atKeyPath: "package") {
+            try self.init(package: package)
         } else {
-            name = try jsonDictionary.json(atKeyPath: "local")
-            location = .local
+            let local: String = try jsonDictionary.json(atKeyPath: "local")
+            guard !local.isEmpty else {
+                throw SpecParsingError.invalidTargetReference(local)
+            }
+            self.init(name: local, location: .local)
         }
     }
 }

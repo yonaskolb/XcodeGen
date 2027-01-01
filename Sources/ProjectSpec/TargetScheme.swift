@@ -79,11 +79,10 @@ extension TargetScheme: JSONObjectConvertible {
             testTargets = try targets.enumerated().compactMap { index, target in
                 if let string = target as? String {
                     return .init(targetReference: try TestableTargetReference(string))
-                } else if let dictionary = target as? JSONDictionary,
-                          let target: Scheme.Test.TestTarget = try? KeyAccessTracking.scope(dictionary, at: ["testTargets", .index(index)], {
-                              try .init(jsonDictionary: dictionary)
-                          }) {
-                    return target
+                } else if let dictionary = target as? JSONDictionary {
+                    return try KeyAccessTracking.scope(dictionary, at: ["testTargets", .index(index)]) {
+                        try Scheme.Test.TestTarget(jsonDictionary: dictionary)
+                    }
                 } else {
                     return nil
                 }
@@ -96,11 +95,10 @@ extension TargetScheme: JSONObjectConvertible {
             coverageTargets = try targets.enumerated().compactMap { index, target in
                 if let string = target as? String {
                     return try TestableTargetReference(string)
-                } else if let dictionary = target as? JSONDictionary,
-                          let target: TestableTargetReference = try? KeyAccessTracking.scope(dictionary, at: ["coverageTargets", .index(index)], {
-                              try .init(jsonDictionary: dictionary)
-                          }) {
-                    return target
+                } else if let dictionary = target as? JSONDictionary {
+                    return try KeyAccessTracking.scope(dictionary, at: ["coverageTargets", .index(index)]) {
+                        try TestableTargetReference(jsonDictionary: dictionary)
+                    }
                 } else {
                     return nil
                 }
@@ -134,7 +132,12 @@ extension TargetScheme: JSONEncodable {
     public func toJSONValue() -> Any {
         var dict: [String: Any] = [
             "configVariants": configVariants,
-            "coverageTargets": coverageTargets.map { $0.reference },
+            "coverageTargets": coverageTargets.map { target -> Any in
+                if case .package = target.location {
+                    return target.toJSONValue()
+                }
+                return target.reference
+            },
             "commandLineArguments": commandLineArguments,
             "testTargets": testTargets.map { $0.toJSONValue() },
             "testPlans": testPlans.map { $0.toJSONValue() },
