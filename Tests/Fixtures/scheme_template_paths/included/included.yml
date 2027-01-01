@@ -1,0 +1,9 @@
+targets:
+  Target:
+    type: application
+    platform: iOS
+schemeTemplates:
+  SchemeTemplate:
+    test:
+      testPlans:
+        - path: TestPlan.xctestplan

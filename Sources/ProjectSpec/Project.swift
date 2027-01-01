@@ -264,6 +264,7 @@ extension Project: PathContainer {
             .object("targetTemplates", Target.pathProperties),
             .object("aggregateTargets", AggregateTarget.pathProperties),
             .object("schemes", Scheme.pathProperties),
+            .object("schemeTemplates", Scheme.pathProperties),
             .object("projectReferences", ProjectReference.pathProperties),
             .object("packages", SwiftPackage.pathProperties),
             .string("localPackages"),
