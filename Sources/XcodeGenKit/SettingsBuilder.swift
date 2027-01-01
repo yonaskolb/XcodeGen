@@ -138,14 +138,22 @@ extension Project {
         return buildSettings
     }
 
-    // combines all levels of a target's settings: target, target config, project, project config
-    public func getCombinedBuildSetting(_ setting: String, target: ProjectTarget, config: Config) -> BuildSetting? {
+    // gets a target's own setting: target settings and target config file
+    public func getTargetBuildSetting(_ setting: String, target: ProjectTarget, config: Config) -> BuildSetting? {
         if let target = target as? Target,
             let value = getTargetBuildSettings(target: target, config: config)[setting] {
             return value
         }
         if let configFilePath = target.configFiles[config.name],
             let value = loadConfigFileBuildSettings(path: configFilePath)?[setting] {
+            return value
+        }
+        return nil
+    }
+
+    // combines all levels of a target's settings: target, target config, project, project config
+    public func getCombinedBuildSetting(_ setting: String, target: ProjectTarget, config: Config) -> BuildSetting? {
+        if let value = getTargetBuildSetting(setting, target: target, config: config) {
             return value
         }
         if let value = getProjectBuildSettings(config: config)[setting] {

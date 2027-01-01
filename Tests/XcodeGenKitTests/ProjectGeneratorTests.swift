@@ -135,6 +135,208 @@ class ProjectGeneratorTests: XCTestCase {
         }
     }
 
+    func testBundleIdPrefix() throws {
+
+        func targetBuildConfig(in pbxProj: PBXProj, named configName: String) throws -> XCBuildConfiguration {
+            guard let target = pbxProj.nativeTargets.first,
+                let buildConfigList = target.buildConfigurationList,
+                let buildConfig = buildConfigList.buildConfigurations.first(where: { $0.name == configName }) else {
+                throw failure("Build Config '\(configName)' not found")
+            }
+            return buildConfig
+        }
+
+        let options = SpecOptions(bundleIdPrefix: "com.test")
+
+        describe {
+
+            $0.it("generates bundle id when PRODUCT_BUNDLE_IDENTIFIER is set in project settings base") {
+                let project = Project(
+                    name: "test",
+                    targets: [framework],
+                    settings: Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.project.base"]),
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.test.MyFramework"
+                }
+            }
+
+            $0.it("generates bundle id when PRODUCT_BUNDLE_IDENTIFIER is set in project settings configs") {
+                let project = Project(
+                    name: "test",
+                    targets: [framework],
+                    settings: Settings(configSettings: [
+                        "Debug": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.project.debug"]),
+                        "Release": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.project.release"]),
+                    ]),
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.test.MyFramework"
+                }
+            }
+
+            $0.it("generates bundle id when PRODUCT_BUNDLE_IDENTIFIER is set in project settings groups") {
+                let project = Project(
+                    name: "test",
+                    targets: [framework],
+                    settings: Settings(groups: ["projectGroup"]),
+                    settingGroups: [
+                        "projectGroup": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.project.group"]),
+                    ],
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.test.MyFramework"
+                }
+            }
+
+            $0.it("generates bundle id when PRODUCT_BUNDLE_IDENTIFIER is set in project configFiles") {
+                let tempDir = try Path.uniqueTemporary()
+                defer { try? tempDir.delete() }
+
+                let projectConfigFile = tempDir + "Project.xcconfig"
+                try projectConfigFile.write("PRODUCT_BUNDLE_IDENTIFIER = com.project.xcconfig\n")
+
+                let project = Project(
+                    basePath: tempDir,
+                    name: "test",
+                    targets: [framework],
+                    options: options,
+                    configFiles: [
+                        "Debug": "Project.xcconfig",
+                        "Release": "Project.xcconfig",
+                    ]
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.test.MyFramework"
+                }
+            }
+
+            $0.it("does not override PRODUCT_BUNDLE_IDENTIFIER set in target settings base") {
+                let target = Target(
+                    name: "MyFramework",
+                    type: .framework,
+                    platform: .iOS,
+                    settings: Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.custom.base"])
+                )
+                let project = Project(name: "test", targets: [target], options: options)
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.custom.base"
+                }
+            }
+
+            $0.it("does not override PRODUCT_BUNDLE_IDENTIFIER set in target settings configs") {
+                let target = Target(
+                    name: "MyFramework",
+                    type: .framework,
+                    platform: .iOS,
+                    settings: Settings(configSettings: [
+                        "Debug": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.custom.debug"]),
+                        "Release": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.custom.release"]),
+                    ])
+                )
+                let project = Project(name: "test", targets: [target], options: options)
+                let pbxProj = try project.generatePbxProj()
+
+                try expect(try targetBuildConfig(in: pbxProj, named: "Debug").buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.custom.debug"
+                try expect(try targetBuildConfig(in: pbxProj, named: "Release").buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.custom.release"
+            }
+
+            $0.it("does not override PRODUCT_BUNDLE_IDENTIFIER set in target settings groups") {
+                let target = Target(
+                    name: "MyFramework",
+                    type: .framework,
+                    platform: .iOS,
+                    settings: Settings(groups: ["targetGroup"])
+                )
+                let project = Project(
+                    name: "test",
+                    targets: [target],
+                    settingGroups: [
+                        "targetGroup": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.custom.group"]),
+                    ],
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.custom.group"
+                }
+            }
+
+            $0.it("does not override PRODUCT_BUNDLE_IDENTIFIER set in target configFiles") {
+                let tempDir = try Path.uniqueTemporary()
+                defer { try? tempDir.delete() }
+
+                let includedConfigFile = tempDir + "Included.xcconfig"
+                try includedConfigFile.write("PRODUCT_BUNDLE_IDENTIFIER = com.custom.xcconfig\n")
+                let targetConfigFile = tempDir + "Target.xcconfig"
+                try targetConfigFile.write("#include \"Included.xcconfig\"\n")
+
+                let target = Target(
+                    name: "MyFramework",
+                    type: .framework,
+                    platform: .iOS,
+                    configFiles: [
+                        "Debug": "Target.xcconfig",
+                        "Release": "Target.xcconfig",
+                    ]
+                )
+                let project = Project(
+                    basePath: tempDir,
+                    name: "test",
+                    targets: [target],
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]).beNil()
+                }
+            }
+
+            $0.it("generates bundle id only for configs without target PRODUCT_BUNDLE_IDENTIFIER even when set on project") {
+                let target = Target(
+                    name: "MyFramework",
+                    type: .framework,
+                    platform: .iOS,
+                    settings: Settings(configSettings: [
+                        "Debug": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.custom.debug"]),
+                    ])
+                )
+                let project = Project(
+                    name: "test",
+                    targets: [target],
+                    settings: Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.project.base"]),
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                try expect(try targetBuildConfig(in: pbxProj, named: "Debug").buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.custom.debug"
+                try expect(try targetBuildConfig(in: pbxProj, named: "Release").buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.test.MyFramework"
+            }
+        }
+    }
+
     func testConfigGenerator() {
         describe {
 
