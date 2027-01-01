@@ -57,6 +57,16 @@ extension Xcode {
 
     public static func fileType(path: Path, productType: PBXProductType? = nil) -> String? {
         guard let fileExtension = path.extension else { return nil }
+        if let fileType = fileType(extension: fileExtension, productType: productType) {
+            return fileType
+        }
+        if let defaultExtension = productType?.fileExtension, defaultExtension != fileExtension {
+            return fileType(extension: defaultExtension, productType: productType)
+        }
+        return nil
+    }
+
+    private static func fileType(extension fileExtension: String, productType: PBXProductType?) -> String? {
         switch (fileExtension, productType) {
         // cases that aren't handled (yet) in XcodeProj.
         case ("appex", .extensionKitExtension):

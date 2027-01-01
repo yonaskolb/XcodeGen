@@ -154,7 +154,7 @@ public class SchemeGenerator {
                 buildableName = pbxTarget.productNameWithExtension() ?? pbxTarget.name
             case .local:
                 guard let _buildableName =
-                    project.getTarget(target.name)?.filename ??
+                    project.getTarget(target.name).map(project.targetFilename(for:)) ??
                     project.getAggregateTarget(target.name)?.name else {
                     fatalError("Unable to determinate \"buildableName\" for build target: \(target)")
                 }
