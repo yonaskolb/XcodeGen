@@ -741,4 +741,75 @@ class PBXProjGeneratorTests: XCTestCase {
         }
     }
 
+    func testProductFilenameRespectsWrapperExtension() {
+        describe {
+            $0.it("uses WRAPPER_EXTENSION from target, settingGroups, and project settings") {
+                let driver = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])
+                )
+                let groupedPlugin = Target(
+                    name: "GroupedPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(groups: ["DriverGroup"])
+                )
+                let kext = Target(
+                    name: "MyKext",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "kext"])
+                )
+                let project = Project(
+                    name: "AudioPlugins",
+                    targets: [driver, groupedPlugin, kext],
+                    settingGroups: ["DriverGroup": Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])]
+                )
+
+                let pbxProj = try project.generatePbxProj()
+
+                let driverProduct = try unwrap(pbxProj.targets(named: "MyAudioPlugin").first?.product)
+                try expect(driverProduct.path) == "MyAudioPlugin.driver"
+                try expect(driverProduct.explicitFileType) == "wrapper.cfbundle"
+
+                let groupedProduct = try unwrap(pbxProj.targets(named: "GroupedPlugin").first?.product)
+                try expect(groupedProduct.path) == "GroupedPlugin.driver"
+                try expect(groupedProduct.explicitFileType) == "wrapper.cfbundle"
+
+                let kextProduct = try unwrap(pbxProj.targets(named: "MyKext").first?.product)
+                try expect(kextProduct.path) == "MyKext.kext"
+                try expect(kextProduct.explicitFileType) == "wrapper.kernel-extension"
+            }
+
+            $0.it("applies project WRAPPER_EXTENSION only to wrapper product types") {
+                let audioUnit = Target(
+                    name: "MyAudioUnit",
+                    type: .bundle,
+                    platform: .macOS
+                )
+                let tool = Target(
+                    name: "MyTool",
+                    type: .commandLineTool,
+                    platform: .macOS
+                )
+                let project = Project(
+                    name: "ProjectWrapperExt",
+                    targets: [audioUnit, tool],
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "component"])
+                )
+
+                let pbxProj = try project.generatePbxProj()
+
+                let audioUnitProduct = try unwrap(pbxProj.targets(named: "MyAudioUnit").first?.product)
+                try expect(audioUnitProduct.path) == "MyAudioUnit.component"
+                try expect(audioUnitProduct.explicitFileType) == "wrapper.cfbundle"
+
+                let toolProduct = try unwrap(pbxProj.targets(named: "MyTool").first?.product)
+                try expect(toolProduct.path) == "MyTool"
+            }
+        }
+    }
+
 }

@@ -125,9 +125,10 @@ public class PBXProjGenerator {
 
             targetObjects[target.name] = addObject(targetObject)
 
+            let targetFilename = project.targetFilename(for: target)
             var explicitFileType: String?
             var lastKnownFileType: String?
-            let fileType = Xcode.fileType(path: Path(target.filename), productType: target.type)
+            let fileType = Xcode.fileType(path: Path(targetFilename), productType: target.type)
             if target.platform == .macOS || target.platform == .watchOS || target.type == .framework || target.type == .extensionKitExtension {
                 explicitFileType = fileType
             } else {
@@ -140,7 +141,7 @@ public class PBXProjGenerator {
                         sourceTree: .buildProductsDir,
                         explicitFileType: explicitFileType,
                         lastKnownFileType: lastKnownFileType,
-                        path: target.filename,
+                        path: targetFilename,
                         includeInIndex: false
                     ),
                     context: target.name

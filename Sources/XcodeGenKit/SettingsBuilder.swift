@@ -172,6 +172,22 @@ extension Project {
         return nil
     }
 
+    public func targetFilename(for target: Target) -> String {
+        guard target.type.hasWrapperExtension else {
+            return target.filename
+        }
+        let wrapperExtension: String?
+        if let defaultConfigName = options.defaultConfig,
+           let defaultConfig = getConfig(defaultConfigName) {
+            wrapperExtension = getCombinedBuildSetting("WRAPPER_EXTENSION", target: target, config: defaultConfig)?.stringValue
+        } else if let firstConfig = configs.first {
+            wrapperExtension = getCombinedBuildSetting("WRAPPER_EXTENSION", target: target, config: firstConfig)?.stringValue
+        } else {
+            wrapperExtension = target.settings.buildSettings["WRAPPER_EXTENSION"]?.stringValue
+        }
+        return target.filename(wrapperExtension: wrapperExtension)
+    }
+
     public func getBoolBuildSetting(_ setting: String, target: ProjectTarget, config: Config) -> Bool? {
         getCombinedBuildSetting(setting, target: target, config: config)?.boolValue
     }

@@ -682,6 +682,25 @@ class SchemeGeneratorTests: XCTestCase {
                 try expect(buildableReference.referencedContainer) == "container:../"
             }
 
+            $0.it("uses WRAPPER_EXTENSION for buildableName in schemes") {
+                let driver = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(groups: ["DriverGroup"]),
+                    scheme: TargetScheme()
+                )
+                let project = Project(
+                    name: "AudioPlugins",
+                    targets: [driver],
+                    settingGroups: ["DriverGroup": Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])]
+                )
+                let xcodeProject = try project.generateXcodeProject()
+                let xcscheme = try unwrap(xcodeProject.sharedData?.schemes.first)
+                let buildableReference = try unwrap(xcscheme.buildAction?.buildActionEntries.first?.buildableReference)
+                try expect(buildableReference.buildableName) == "MyAudioPlugin.driver"
+            }
+
             $0.it("generates scheme capturing screenshots automatically and deleting on success") {
                 let xcscheme = try self.makeSnapshotScheme(
                     buildTarget: buildTarget,

@@ -66,6 +66,63 @@ class ProjectSpecTests: XCTestCase {
                 try expect(staticLibrary.filename) == "libMyStaticLibrary.a"
                 try expect(dynamicLibrary.filename) == "MyDynamicLibrary.dylib"
             }
+
+            $0.it("uses WRAPPER_EXTENSION for wrapper product types") {
+                let driver = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])
+                )
+                let leadingDot = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": ".driver"])
+                )
+                let emptyExtension = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": ""])
+                )
+                let variableExtension = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "$(CUSTOM_EXT)"])
+                )
+
+                try expect(driver.filename) == "MyAudioPlugin.driver"
+                try expect(leadingDot.filename) == "MyAudioPlugin.driver"
+                try expect(emptyExtension.filename) == "MyAudioPlugin.bundle"
+                try expect(variableExtension.filename) == "MyAudioPlugin.bundle"
+            }
+
+            $0.it("ignores WRAPPER_EXTENSION for non-wrapper product types") {
+                let staticLibWithWrapper = Target(
+                    name: "MyStaticLibrary",
+                    type: .staticLibrary,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])
+                )
+                let dynamicLibWithWrapper = Target(
+                    name: "MyDynamicLibrary",
+                    type: .dynamicLibrary,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])
+                )
+                let toolWithWrapper = Target(
+                    name: "MyTool",
+                    type: .commandLineTool,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])
+                )
+
+                try expect(staticLibWithWrapper.filename) == "libMyStaticLibrary.a"
+                try expect(dynamicLibWithWrapper.filename) == "MyDynamicLibrary.dylib"
+                try expect(toolWithWrapper.filename) == "MyTool"
+            }
         }
     }
 
