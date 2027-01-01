@@ -138,7 +138,13 @@ extension Project {
                 }
 
                 for testTarget in scheme.testTargets {
-                    if getTarget(testTarget.name) == nil {
+                    if case .project(let project) = testTarget.targetReference.location {
+                        if project.isEmpty || testTarget.name.isEmpty || testTarget.name.contains("/") {
+                            errors.append(.invalidTargetSchemeTest(target: target.name, testTarget: testTarget.targetReference.reference))
+                        } else if getProjectReference(project) == nil {
+                            errors.append(.invalidProjectReference(scheme: target.name, reference: project))
+                        }
+                    } else if getTarget(testTarget.name) == nil {
                         // For test case of local Swift Package
                         if case .package(let name) = testTarget.targetReference.location, getPackage(name) != nil {
                             continue

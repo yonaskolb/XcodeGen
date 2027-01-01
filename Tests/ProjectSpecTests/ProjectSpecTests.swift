@@ -396,6 +396,28 @@ class ProjectSpecTests: XCTestCase {
                 try expectValidationError(project, .invalidProjectReference(scheme: "scheme1", reference: "invalidProjectRef"))
             }
 
+            $0.it("rejects an unknown project in a target scheme even when a local test target has the same name") {
+                let scheme = TargetScheme(testTargets: ["Missing/Tests"])
+                let project = Project(name: "test", targets: [
+                    Target(name: "App", type: .application, platform: .iOS, scheme: scheme),
+                    Target(name: "Tests", type: .unitTestBundle, platform: .iOS),
+                ])
+
+                try expectValidationError(project, .invalidProjectReference(scheme: "App", reference: "Missing"))
+            }
+
+            $0.it("rejects extra or empty path components in external test targets") {
+                let scheme = try TargetScheme(jsonDictionary: [
+                    "testTargets": [["project": "External/Tests/typo"], "External//Tests"],
+                ])
+                let project = Project(name: "test", targets: [
+                    Target(name: "App", type: .application, platform: .iOS, scheme: scheme),
+                ])
+
+                try expectValidationError(project, .invalidTargetSchemeTest(target: "App", testTarget: "External/Tests/typo"))
+                try expectValidationError(project, .invalidTargetSchemeTest(target: "App", testTarget: "External//Tests"))
+            }
+
             $0.it("fails with invalid project reference path") {
                 var project = baseProject
                 let reference = ProjectReference(name: "InvalidProj", path: "invalid_path")

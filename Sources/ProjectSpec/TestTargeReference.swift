@@ -33,8 +33,7 @@ extension TestableTargetReference {
         let paths = string.split(separator: "/")
         switch paths.count {
         case 2:
-            location = .project(String(paths[0]))
-            name = String(paths[1])
+            self = .project(string)
         case 1:
             location = .local
             name = String(paths[0])
@@ -48,8 +47,10 @@ extension TestableTargetReference {
     }
 
     public static func project(_ name: String) -> TestableTargetReference {
-        let paths = name.split(separator: "/")
-        return TestableTargetReference(name: String(paths[1]), location: .project(String(paths[0])))
+        let separator = name.firstIndex(of: "/") ?? name.endIndex
+        let project = String(name[..<separator])
+        let target = String(name[separator...].dropFirst())
+        return TestableTargetReference(name: target, location: .project(project))
     }
 
     public static func package(_ name: String) -> TestableTargetReference {
@@ -82,9 +83,7 @@ extension TestableTargetReference: JSONObjectConvertible {
 
     public init(jsonDictionary: JSONDictionary) throws {
         if let project: String = jsonDictionary.json(atKeyPath: "project") {
-            let paths = project.split(separator: "/")
-            name = String(paths[1])
-            location = .project(String(paths[0]))
+            self = .project(project)
         } else if let project: String = jsonDictionary.json(atKeyPath: "package") {
             let paths = project.split(separator: "/")
             name = String(paths[1])
