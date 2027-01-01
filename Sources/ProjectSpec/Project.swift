@@ -335,6 +335,19 @@ extension Project {
         rootPaths.forEach(visit)
         return files
     }
+
+    /// Every script file that a build script points to with `path`.
+    /// The content of these files is copied into the generated project, so the cache has to notice edits to them
+    var allBuildScriptFiles: [Path] {
+        var buildScripts = aggregateTargets.flatMap(\.buildScripts)
+        buildScripts.append(contentsOf: targets.flatMap { $0.preBuildScripts + $0.postCompileScripts + $0.postBuildScripts })
+
+        let paths = buildScripts.compactMap { buildScript -> Path? in
+            guard case let .path(path) = buildScript.script else { return nil }
+            return basePath + path
+        }
+        return Array(Set(paths))
+    }
 }
 
 extension SourceType {

@@ -761,6 +761,58 @@ class ProjectSpecTests: XCTestCase {
         }
     }
 
+    func testCacheFileTracksBuildScriptFileContent() {
+        describe {
+            let directoryPath = Path(components: [NSTemporaryDirectory(), ProcessInfo.processInfo.globallyUniqueString])
+
+            $0.after {
+                try? directoryPath.delete()
+            }
+
+            $0.it("changes when a build script file changes") {
+                try directoryPath.mkpath()
+                try (directoryPath + "project.yml").write("""
+                name: Test
+                targets:
+                  App:
+                    type: application
+                    platform: iOS
+                    preBuildScripts:
+                      - path: pre.sh
+                    postCompileScripts:
+                      - path: compile.sh
+                    postBuildScripts:
+                      - path: post.sh
+                aggregateTargets:
+                  Tools:
+                    targets: []
+                    buildScripts:
+                      - path: tools.sh
+                """)
+                let scripts = ["pre.sh", "compile.sh", "post.sh", "tools.sh"]
+                for script in scripts {
+                    try (directoryPath + script).write("echo 1\n")
+                }
+
+                func cacheString() throws -> String {
+                    let loader = SpecLoader(version: try Version("1.0.0"))
+                    _ = try loader.loadProject(path: directoryPath + "project.yml")
+                    return try unwrap(loader.generateCacheFile()).string
+                }
+
+                var previous = try cacheString()
+                try expect(try cacheString()) == previous
+
+                for script in scripts {
+                    try (directoryPath + script).write("echo 2\n")
+                    let changed = try cacheString()
+                    try expect(changed) != previous
+                    previous = changed
+                }
+            }
+        }
+    }
+
     func testDefaultExcludedFiles() {
         describe {
             $0.it("matches default excluded file names and extensions") {
