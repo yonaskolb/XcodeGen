@@ -726,7 +726,7 @@ extension Scheme.Test: JSONEncodable {
             "config": config,
             "language": language,
             "region": region,
-            "coverageTargets": coverageTargets.map { $0.reference },
+            "coverageTargets": coverageTargets.map { $0.toJSONReference() },
             "macroExpansion": macroExpansion
         ]
 
@@ -803,14 +803,7 @@ extension Scheme.Test.TestTarget: JSONObjectConvertible {
 
 extension Scheme.Test.TestTarget: JSONEncodable {
     public func toJSONValue() -> Any {
-        if randomExecutionOrder == Scheme.Test.TestTarget.randomExecutionOrderDefault,
-            parallelizable == Scheme.Test.TestTarget.parallelizableDefault {
-            return targetReference.reference
-        }
-
-        var dict: JSONDictionary = [
-            "name": targetReference.reference,
-        ]
+        var dict: JSONDictionary = [:]
 
         if randomExecutionOrder != Scheme.Test.TestTarget.randomExecutionOrderDefault {
             dict["randomExecutionOrder"] = randomExecutionOrder
@@ -823,6 +816,20 @@ extension Scheme.Test.TestTarget: JSONEncodable {
         }
         if skipped {
             dict["skipped"] = skipped
+        }
+        if !skippedTests.isEmpty {
+            dict["skippedTests"] = skippedTests
+        }
+        if !selectedTests.isEmpty {
+            dict["selectedTests"] = selectedTests
+        }
+
+        if case .package = targetReference.location {
+            dict["package"] = targetReference.reference
+        } else if dict.isEmpty {
+            return targetReference.reference
+        } else {
+            dict["name"] = targetReference.reference
         }
 
         return dict

@@ -2,13 +2,35 @@
 
 ## Next Version
 
+### Added
+- Added `DESTDIR` support to `make install` and `make uninstall`. They now also use a `PREFIX` environment variable if one is set, support paths with spaces, and replace the installed `SettingPresets` when installing again #1710 @hvboq
+
+### Changed
+- **Breaking**: `TARGETED_DEVICE_FAMILY` in the project `settings` now applies to iOS targets, instead of being overridden by the universal `1,2` preset. For example, apps in a project that sets it to `1` become iPhone only. To keep an app universal, set `TARGETED_DEVICE_FAMILY: "1,2"` on the target. Targets with `supportedDestinations` are unchanged #1714 @sikhunit10
+
 ### Fixed
+- **Breaking**: Test plan paths in `schemeTemplates` are now relative paths when in included files, like other paths #1699 @mdabydeen
+- **Breaking**: Fix a project level `PRODUCT_BUNDLE_IDENTIFIER` stopping `bundleIdPrefix` from being applied. Only the target's own settings and config files are checked now, so bundle identifiers will change in projects that use both. Remove `bundleIdPrefix` to keep using the project level value #1709 @hvboq
+- **Breaking**: Fix schemes with `askForAppToLaunch` that build an app extension and its host app being generated as app schemes. They are now extension schemes that launch the extension, unless `run.executable` is set #1712 @theorymillar
+- **Breaking**: Fix `includes` also adding files whose names only start with an included name, for example `Foo.m` when only `Foo.mm` is included. If you relied on this, list those files in `includes` too #1692 @kremnyi
+- **Breaking**: Fix `0` and `1` in JSON specs becoming `NO` and `YES` in build settings and scheme environment variables. They are now kept as numbers, like in YAML. JSON specs that relied on this should use `true` and `false` instead #1706 @Shubzd
 - Fix `xcodegen generate --use-cache` keeping an outdated project after an xcconfig file, or a file it `#include`s, was edited. The cache now also tracks the contents of every config file #1686 @kremnyi
+- Fix `xcodegen generate --use-cache` keeping an outdated project after the contents of a build script file were edited #1702 @SupremusMA
+- Fix `xcodegen generate --use-cache` reporting that nothing changed and leaving shared schemes missing after they were deleted #1690 @kremnyi
 - Fix paths relative to the filesystem root being resolved incorrectly, for example `/a` relative to `/` giving `/a` instead of `a`, because the root path `/` was simplified to an empty path #1687 @amalsaidov
 - Fix `buildPhase: none` being ignored for `syncedFolder` sources, so their files were still added to the target. The folder now only shows in the project navigator #1701 @nubidubi09
-- Fix `0` and `1` in JSON specs becoming `NO` and `YES` in build settings and scheme environment variables. They are now kept as numbers, like in YAML. JSON specs that relied on this should use `true` and `false` instead #1706 @Shubzd
 - Fix targets without a `type` generating a project that Xcode can't open. Generation now fails with an error unless the target is a legacy target with a `legacy.toolPath` #1691 @leaneiro
-- Fix `includes` also adding files whose names only start with an included name, for example `Foo.m` when only `Foo.mm` is included. If you relied on this, list those files in `includes` too #1692 @kremnyi
+- Fix target schemes rejecting test targets from project references, such as `project: MyProject/MyTests`. Invalid `project` values now show an error instead of crashing #1707 @enieuwy
+- Fix copy files build phases changing order between generations. Projects with several of them may be reordered once #1698 @SolRaze
+- Fix localized files that are missing from the base localization being added separately for each language. They are now grouped into a single localized file #1708 @mansur-akhmadi
+- Fix generated Info.plists missing `CFBundlePackageType` for app clips, static frameworks, system and driver extensions, and Messages, Intents, ExtensionKit, tvOS, watchOS and Xcode extension targets #1696 @thekuddlekoala
+- Fix the `WRAPPER_EXTENSION` build setting not being used in the target's product filename, for example `MyPlugin.driver` instead of `MyPlugin.bundle` #1716 @bengidev
+- Fix `resourceTags` from `options.fileTypes` missing from the project's `knownAssetTags` #1704 @Shubzd
+- Fix `xcodegen dump` leaving out some dependency, source, scheme and group ordering options in its parsed formats #1695 @imeerkhurram
+- Fix xcconfig files next to the project spec being left out of the project navigator and changing ids on every generation when using `createIntermediateGroups` #1688 @oh-meh
+- Fix build settings changing between generations when several `configs` keys match the same config and set the same setting. The longest matching key now wins #1694 @SolRaze
+- Fix synced folders inside `fileGroups` being added a second time as a normal group. They now show once, under their parent group #1703 @chendashiFFF
+- Fix all `templateAttributes` being ignored when one of them isn't a string, such as an unquoted number or boolean, or when a target or template has an empty `templateAttributes` #1705 @Shubzd
 
 ## 2.49.1
 

@@ -154,7 +154,7 @@ public class SchemeGenerator {
                 buildableName = pbxTarget.productNameWithExtension() ?? pbxTarget.name
             case .local:
                 guard let _buildableName =
-                    project.getTarget(target.name)?.filename ??
+                    project.getTarget(target.name).map(project.targetFilename(for:)) ??
                     project.getAggregateTarget(target.name)?.name else {
                     fatalError("Unable to determinate \"buildableName\" for build target: \(target)")
                 }
@@ -225,7 +225,7 @@ public class SchemeGenerator {
                 throw SchemeGenerationError.missingBuildTargets(scheme.name)
             }
             let name = scheme.build.targets.first { $0.buildTypes.contains(.running) }?.target.name ?? firstTarget.target.name
-            schemeTarget = target ?? project.getTarget(name)
+            schemeTarget = target ?? askToLaunchExtension(for: scheme) ?? project.getTarget(name)
         }
 
         let shouldExecuteOnLaunch = schemeTarget?.shouldExecuteOnLaunch == true
@@ -421,6 +421,18 @@ public class SchemeGenerator {
         )
     }
     
+    /// The app extension a scheme is for, when it asks which app to launch.
+    ///
+    /// These schemes usually build the host app too, and build targets loaded from a spec are sorted by name,
+    /// so the first runnable target can be the app rather than the extension.
+    private func askToLaunchExtension(for scheme: Scheme) -> ProjectTarget? {
+        guard scheme.run?.askForAppToLaunch == true else { return nil }
+        return scheme.build.targets
+            .filter { $0.buildTypes.contains(.running) && $0.target.location == .local }
+            .compactMap { project.getTarget($0.target.name) }
+            .first { $0.type.isExtension }
+    }
+
     private func launchAutomaticallySubstyle(for target: ProjectTarget?) -> String? {
         if target?.type.isExtension == true {
             return "2"

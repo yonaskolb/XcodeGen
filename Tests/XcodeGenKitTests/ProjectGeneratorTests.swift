@@ -1,7 +1,7 @@
 import PathKit
 import ProjectSpec
 import Spectre
-import XcodeGenKit
+@testable import XcodeGenKit
 import XcodeProj
 import XCTest
 import Yams
@@ -135,6 +135,208 @@ class ProjectGeneratorTests: XCTestCase {
         }
     }
 
+    func testBundleIdPrefix() throws {
+
+        func targetBuildConfig(in pbxProj: PBXProj, named configName: String) throws -> XCBuildConfiguration {
+            guard let target = pbxProj.nativeTargets.first,
+                let buildConfigList = target.buildConfigurationList,
+                let buildConfig = buildConfigList.buildConfigurations.first(where: { $0.name == configName }) else {
+                throw failure("Build Config '\(configName)' not found")
+            }
+            return buildConfig
+        }
+
+        let options = SpecOptions(bundleIdPrefix: "com.test")
+
+        describe {
+
+            $0.it("generates bundle id when PRODUCT_BUNDLE_IDENTIFIER is set in project settings base") {
+                let project = Project(
+                    name: "test",
+                    targets: [framework],
+                    settings: Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.project.base"]),
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.test.MyFramework"
+                }
+            }
+
+            $0.it("generates bundle id when PRODUCT_BUNDLE_IDENTIFIER is set in project settings configs") {
+                let project = Project(
+                    name: "test",
+                    targets: [framework],
+                    settings: Settings(configSettings: [
+                        "Debug": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.project.debug"]),
+                        "Release": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.project.release"]),
+                    ]),
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.test.MyFramework"
+                }
+            }
+
+            $0.it("generates bundle id when PRODUCT_BUNDLE_IDENTIFIER is set in project settings groups") {
+                let project = Project(
+                    name: "test",
+                    targets: [framework],
+                    settings: Settings(groups: ["projectGroup"]),
+                    settingGroups: [
+                        "projectGroup": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.project.group"]),
+                    ],
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.test.MyFramework"
+                }
+            }
+
+            $0.it("generates bundle id when PRODUCT_BUNDLE_IDENTIFIER is set in project configFiles") {
+                let tempDir = try Path.uniqueTemporary()
+                defer { try? tempDir.delete() }
+
+                let projectConfigFile = tempDir + "Project.xcconfig"
+                try projectConfigFile.write("PRODUCT_BUNDLE_IDENTIFIER = com.project.xcconfig\n")
+
+                let project = Project(
+                    basePath: tempDir,
+                    name: "test",
+                    targets: [framework],
+                    options: options,
+                    configFiles: [
+                        "Debug": "Project.xcconfig",
+                        "Release": "Project.xcconfig",
+                    ]
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.test.MyFramework"
+                }
+            }
+
+            $0.it("does not override PRODUCT_BUNDLE_IDENTIFIER set in target settings base") {
+                let target = Target(
+                    name: "MyFramework",
+                    type: .framework,
+                    platform: .iOS,
+                    settings: Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.custom.base"])
+                )
+                let project = Project(name: "test", targets: [target], options: options)
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.custom.base"
+                }
+            }
+
+            $0.it("does not override PRODUCT_BUNDLE_IDENTIFIER set in target settings configs") {
+                let target = Target(
+                    name: "MyFramework",
+                    type: .framework,
+                    platform: .iOS,
+                    settings: Settings(configSettings: [
+                        "Debug": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.custom.debug"]),
+                        "Release": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.custom.release"]),
+                    ])
+                )
+                let project = Project(name: "test", targets: [target], options: options)
+                let pbxProj = try project.generatePbxProj()
+
+                try expect(try targetBuildConfig(in: pbxProj, named: "Debug").buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.custom.debug"
+                try expect(try targetBuildConfig(in: pbxProj, named: "Release").buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.custom.release"
+            }
+
+            $0.it("does not override PRODUCT_BUNDLE_IDENTIFIER set in target settings groups") {
+                let target = Target(
+                    name: "MyFramework",
+                    type: .framework,
+                    platform: .iOS,
+                    settings: Settings(groups: ["targetGroup"])
+                )
+                let project = Project(
+                    name: "test",
+                    targets: [target],
+                    settingGroups: [
+                        "targetGroup": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.custom.group"]),
+                    ],
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.custom.group"
+                }
+            }
+
+            $0.it("does not override PRODUCT_BUNDLE_IDENTIFIER set in target configFiles") {
+                let tempDir = try Path.uniqueTemporary()
+                defer { try? tempDir.delete() }
+
+                let includedConfigFile = tempDir + "Included.xcconfig"
+                try includedConfigFile.write("PRODUCT_BUNDLE_IDENTIFIER = com.custom.xcconfig\n")
+                let targetConfigFile = tempDir + "Target.xcconfig"
+                try targetConfigFile.write("#include \"Included.xcconfig\"\n")
+
+                let target = Target(
+                    name: "MyFramework",
+                    type: .framework,
+                    platform: .iOS,
+                    configFiles: [
+                        "Debug": "Target.xcconfig",
+                        "Release": "Target.xcconfig",
+                    ]
+                )
+                let project = Project(
+                    basePath: tempDir,
+                    name: "test",
+                    targets: [target],
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                for config in project.configs {
+                    let buildConfig = try targetBuildConfig(in: pbxProj, named: config.name)
+                    try expect(buildConfig.buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]).beNil()
+                }
+            }
+
+            $0.it("generates bundle id only for configs without target PRODUCT_BUNDLE_IDENTIFIER even when set on project") {
+                let target = Target(
+                    name: "MyFramework",
+                    type: .framework,
+                    platform: .iOS,
+                    settings: Settings(configSettings: [
+                        "Debug": Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.custom.debug"]),
+                    ])
+                )
+                let project = Project(
+                    name: "test",
+                    targets: [target],
+                    settings: Settings(buildSettings: ["PRODUCT_BUNDLE_IDENTIFIER": "com.project.base"]),
+                    options: options
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                try expect(try targetBuildConfig(in: pbxProj, named: "Debug").buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.custom.debug"
+                try expect(try targetBuildConfig(in: pbxProj, named: "Release").buildSettings["PRODUCT_BUNDLE_IDENTIFIER"]?.stringValue) == "com.test.MyFramework"
+            }
+        }
+    }
+
     func testConfigGenerator() {
         describe {
 
@@ -223,6 +425,32 @@ class ProjectGeneratorTests: XCTestCase {
                 try expect(buildSettings["SETTING3"]).beNil()
             }
 
+            $0.it("applies the most specific config settings last") {
+                // Dictionary order is random for each run, many names make sure a wrong order shows
+                for index in 0..<20 {
+                    let production = "Production\(index)"
+                    let project = Project(
+                        name: "test",
+                        configs: [
+                            Config(name: "\(production) China Release", type: .release),
+                            Config(name: "\(production) Release", type: .release),
+                        ],
+                        settings: Settings(configSettings: [
+                            "release": ["SETTING": "release"],
+                            production: ["SETTING": "production"],
+                            "\(production) China": ["SETTING": "china"],
+                            "\(production) Release": ["SETTING": "exact"],
+                        ])
+                    )
+
+                    var buildSettings = project.getProjectBuildSettings(config: project.configs[0])
+                    try expect(buildSettings["SETTING"]?.stringValue) == "china"
+
+                    buildSettings = project.getProjectBuildSettings(config: project.configs[1])
+                    try expect(buildSettings["SETTING"]?.stringValue) == "exact"
+                }
+            }
+
             $0.it("sets project SDKROOT if there is only a single platform") {
                 var project = Project(
                     name: "test",
@@ -237,6 +465,107 @@ class ProjectGeneratorTests: XCTestCase {
                 project.targets.append(Target(name: "3", type: .application, platform: .tvOS))
                 buildSettings = project.getProjectBuildSettings(config: project.configs.first!)
                 try expect(buildSettings["SDKROOT"]).beNil()
+            }
+
+            $0.it("lets project settings set the device family of iOS targets") {
+                let target = Target(name: "App", type: .application, platform: .iOS)
+                let project = Project(name: "test", targets: [target], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
+
+                let pbxProj = try project.generatePbxProj()
+                let projectConfig = try unwrap(pbxProj.projects.first?.buildConfigurationList?.buildConfigurations.first)
+                let targetConfig = try unwrap(pbxProj.nativeTargets.first?.buildConfigurationList?.buildConfigurations.first)
+                try expect(projectConfig.buildSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "1"
+                try expect(targetConfig.buildSettings["TARGETED_DEVICE_FAMILY"]).beNil()
+
+                for config in project.configs {
+                    try expect(project.getCombinedBuildSetting("TARGETED_DEVICE_FAMILY", target: target, config: config)?.stringValue) == "1"
+                }
+            }
+
+            $0.it("lets project config settings set the device family of iOS targets") {
+                let target = Target(name: "App", type: .application, platform: .iOS)
+                let project = Project(name: "test", targets: [target], settings: Settings(configSettings: ["Debug": ["TARGETED_DEVICE_FAMILY": "1"]]))
+
+                let debugSettings = project.getTargetBuildSettings(target: target, config: try unwrap(project.getConfig("Debug")))
+                let releaseSettings = project.getTargetBuildSettings(target: target, config: try unwrap(project.getConfig("Release")))
+                try expect(debugSettings["TARGETED_DEVICE_FAMILY"]).beNil()
+                try expect(releaseSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "1,2"
+            }
+
+            $0.it("lets project setting groups set the device family of iOS targets") {
+                let target = Target(name: "App", type: .application, platform: .iOS)
+                let project = Project(
+                    name: "test",
+                    targets: [target],
+                    settings: Settings(groups: ["iPhone"]),
+                    settingGroups: ["iPhone": ["TARGETED_DEVICE_FAMILY": "1"]]
+                )
+
+                let buildSettings = project.getTargetBuildSettings(target: target, config: project.configs[0])
+                try expect(buildSettings["TARGETED_DEVICE_FAMILY"]).beNil()
+            }
+
+            $0.it("keeps the target device family over the project device family") {
+                let target = Target(name: "App", type: .application, platform: .iOS, settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "2"]))
+                let project = Project(name: "test", targets: [target], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
+
+                let buildSettings = project.getTargetBuildSettings(target: target, config: project.configs[0])
+                try expect(buildSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "2"
+            }
+
+            $0.it("keeps the supportedDestinations device family over the project device family") {
+                let target = Target(name: "App", type: .application, platform: .auto, supportedDestinations: [.iOS, .tvOS])
+                let project = Project(name: "test", targets: [target], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
+
+                let buildSettings = project.getTargetBuildSettings(target: target, config: project.configs[0])
+                try expect(buildSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "1,2,3"
+            }
+
+            $0.it("keeps the device family preset of other platforms over the project device family") {
+                let watchApp = Target(name: "WatchApp", type: .application, platform: .watchOS)
+                let tvApp = Target(name: "TVApp", type: .application, platform: .tvOS)
+                let visionApp = Target(name: "VisionApp", type: .application, platform: .visionOS)
+                let project = Project(name: "test", targets: [watchApp, tvApp, visionApp], settings: Settings(buildSettings: ["TARGETED_DEVICE_FAMILY": "1"]))
+
+                let config = project.configs[0]
+                try expect(project.getTargetBuildSettings(target: watchApp, config: config)["TARGETED_DEVICE_FAMILY"]?.stringValue) == "4"
+                try expect(project.getTargetBuildSettings(target: tvApp, config: config)["TARGETED_DEVICE_FAMILY"]?.stringValue) == "3"
+                try expect(project.getTargetBuildSettings(target: visionApp, config: config)["TARGETED_DEVICE_FAMILY"]?.stringValue) == "7"
+            }
+
+            $0.it("keeps the SDKROOT and runpath presets over project settings") {
+                let iOSApp = Target(name: "App", type: .application, platform: .iOS)
+                let macApp = Target(name: "MacApp", type: .application, platform: .macOS)
+                let project = Project(
+                    name: "test",
+                    targets: [iOSApp, macApp],
+                    settings: Settings(buildSettings: [
+                        "SDKROOT": "iphoneos",
+                        "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Libraries"],
+                    ])
+                )
+
+                let config = project.configs[0]
+                // the preset adds to the project runpaths through $(inherited)
+                try expect(project.getTargetBuildSettings(target: iOSApp, config: config)["LD_RUNPATH_SEARCH_PATHS"]?.arrayValue) == ["$(inherited)", "@executable_path/Frameworks"]
+                try expect(project.getTargetBuildSettings(target: iOSApp, config: config)["SDKROOT"]?.stringValue) == "iphoneos"
+                try expect(project.getTargetBuildSettings(target: macApp, config: config)["SDKROOT"]?.stringValue) == "macosx"
+            }
+
+            $0.it("removes setting presets that a project xcconfig file sets") {
+                let basePath = try Path.uniqueTemporary()
+                defer { try? basePath.delete() }
+                try (basePath + "Debug.xcconfig").write("TARGETED_DEVICE_FAMILY = 2\nCODE_SIGN_IDENTITY = Apple Development\n")
+
+                let target = Target(name: "App", type: .application, platform: .iOS)
+                let project = Project(basePath: basePath, name: "test", targets: [target], configFiles: ["Debug": "Debug.xcconfig"])
+
+                let debugSettings = project.getTargetBuildSettings(target: target, config: try unwrap(project.getConfig("Debug")))
+                let releaseSettings = project.getTargetBuildSettings(target: target, config: try unwrap(project.getConfig("Release")))
+                try expect(debugSettings["TARGETED_DEVICE_FAMILY"]).beNil()
+                try expect(debugSettings["CODE_SIGN_IDENTITY"]).beNil()
+                try expect(releaseSettings["TARGETED_DEVICE_FAMILY"]?.stringValue) == "1,2"
+                try expect(releaseSettings["CODE_SIGN_IDENTITY"]?.stringValue) == "iPhone Developer"
             }
         }
     }
@@ -2060,6 +2389,42 @@ class ProjectGeneratorTests: XCTestCase {
                 ]
 
                 try expect(NSDictionary(dictionary: expectedInfoPlist).isEqual(to: infoPlist)).beTrue()
+            }
+
+            $0.it("generates info.plist with the package type of the product") {
+                let expectedPackageTypes: [(PBXProductType, String?)] = [
+                    (.application, "APPL"),
+                    (.onDemandInstallCapableApplication, "APPL"),
+                    (.messagesApplication, "APPL"),
+                    (.watchApp, "APPL"),
+                    (.watch2App, "APPL"),
+                    (.watch2AppContainer, "APPL"),
+                    (.framework, "FMWK"),
+                    (.staticFramework, "FMWK"),
+                    (.bundle, "BNDL"),
+                    (.unitTestBundle, "BNDL"),
+                    (.uiTestBundle, "BNDL"),
+                    (.xpcService, "XPC!"),
+                    (.appExtension, "XPC!"),
+                    (.extensionKitExtension, "XPC!"),
+                    (.intentsServiceExtension, "XPC!"),
+                    (.messagesExtension, "XPC!"),
+                    (.stickerPack, "XPC!"),
+                    (.tvExtension, "XPC!"),
+                    (.watchExtension, "XPC!"),
+                    (.watch2Extension, "XPC!"),
+                    (.xcodeExtension, "XPC!"),
+                    (.systemExtension, "SYSX"),
+                    (.driverExtension, "DEXT"),
+                    (.commandLineTool, nil),
+                    (.staticLibrary, nil),
+                ]
+
+                for (type, packageType) in expectedPackageTypes {
+                    let target = Target(name: "", type: type, platform: .iOS)
+                    let properties = InfoPlistGenerator().generateProperties(for: target)
+                    try expect(properties["CFBundlePackageType"] as? String) == packageType
+                }
             }
 
             $0.it("generates local swift packages with multiple products") {

@@ -2,7 +2,8 @@ TOOL_NAME = XcodeGen
 export EXECUTABLE_NAME = xcodegen
 VERSION = 2.49.1
 
-PREFIX = /usr/local
+PREFIX ?= /usr/local
+DESTDIR ?=
 INSTALL_PATH = $(PREFIX)/bin/$(EXECUTABLE_NAME)
 SHARE_PATH = $(PREFIX)/share/$(EXECUTABLE_NAME)
 CURRENT_PATH = $(PWD)
@@ -17,17 +18,18 @@ EXECUTABLE_PATH = $(BUILD_PATH)/$(EXECUTABLE_NAME)
 .PHONY: install build uninstall format_code release
 
 install: build
-	mkdir -p $(PREFIX)/bin
-	cp -f $(EXECUTABLE_PATH) $(INSTALL_PATH)
-	mkdir -p $(SHARE_PATH)
-	cp -R $(CURRENT_PATH)/SettingPresets $(SHARE_PATH)/SettingPresets
+	mkdir -p "$(DESTDIR)$(PREFIX)/bin"
+	cp -f "$(EXECUTABLE_PATH)" "$(DESTDIR)$(INSTALL_PATH)"
+	mkdir -p "$(DESTDIR)$(SHARE_PATH)"
+	rm -rf "$(DESTDIR)$(SHARE_PATH)/SettingPresets"
+	cp -R "$(CURRENT_PATH)/SettingPresets" "$(DESTDIR)$(SHARE_PATH)/SettingPresets"
 
 build:
 	swift build $(SWIFT_BUILD_FLAGS)
 
 uninstall:
-	rm -f $(INSTALL_PATH)
-	rm -rf $(SHARE_PATH)
+	rm -f "$(DESTDIR)$(INSTALL_PATH)"
+	rm -rf "$(DESTDIR)$(SHARE_PATH)"
 
 format_code:
 	swiftformat .

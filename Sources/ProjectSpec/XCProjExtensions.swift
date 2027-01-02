@@ -42,6 +42,10 @@ extension PBXProductType {
         isApp || isExtension || isSystemExtension || isTest || self == .commandLineTool
     }
 
+    public var hasWrapperExtension: Bool {
+        fileExtension != nil && !isLibrary && self != .metalLibrary
+    }
+
     public var name: String {
         rawValue.replacingOccurrences(of: "com.apple.product-type.", with: "")
     }

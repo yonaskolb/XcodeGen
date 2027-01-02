@@ -125,9 +125,10 @@ public class PBXProjGenerator {
 
             targetObjects[target.name] = addObject(targetObject)
 
+            let targetFilename = project.targetFilename(for: target)
             var explicitFileType: String?
             var lastKnownFileType: String?
-            let fileType = Xcode.fileType(path: Path(target.filename), productType: target.type)
+            let fileType = Xcode.fileType(path: Path(targetFilename), productType: target.type)
             if target.platform == .macOS || target.platform == .watchOS || target.type == .framework || target.type == .extensionKitExtension {
                 explicitFileType = fileType
             } else {
@@ -140,7 +141,7 @@ public class PBXProjGenerator {
                         sourceTree: .buildProductsDir,
                         explicitFileType: explicitFileType,
                         lastKnownFileType: lastKnownFileType,
-                        path: target.filename,
+                        path: targetFilename,
                         includeInIndex: false
                     ),
                     context: target.name
@@ -289,7 +290,7 @@ public class PBXProjGenerator {
             .map { target in
                 target.sources.map { $0.resourceTags }.flatMap { $0 }
             }.flatMap { $0 }
-        ).sorted()
+        ).union(sourceGenerator.knownAssetTags).sorted()
 
         var projectAttributes: [String: ProjectAttribute] = [
             "BuildIndependentTargetsInParallel": "YES"
@@ -1095,7 +1096,13 @@ public class PBXProjGenerator {
         var buildPhases: [PBXBuildPhase] = []
 
         func getBuildFilesForSourceFiles(_ sourceFiles: [SourceFile]) -> [PBXBuildFile] {
-            sourceFiles
+            // Overlapping sources can add a localised file both in a variant group and on its own.
+            let variantGroupChildren = Set(sourceFiles
+                .compactMap { $0.fileReference as? PBXVariantGroup }
+                .filter { sourceGenerator.isWithoutBaseLocalisation($0) }
+                .flatMap { $0.children.map { ObjectIdentifier($0) } })
+            return sourceFiles
+                .filter { !variantGroupChildren.contains(ObjectIdentifier($0.fileReference)) }
                 .reduce(into: [SourceFile]()) { output, sourceFile in
                     if !output.contains(where: { $0.fileReference === sourceFile.fileReference }) {
                         output.append(sourceFile)
@@ -1149,6 +1156,7 @@ public class PBXProjGenerator {
 
         buildPhases += copyFilesBuildPhasesFiles
             .filter { $0.key.phaseOrder == .preCompile }
+            .sorted { $0.key.sortKey < $1.key.sortKey }
             .map { generateCopyFiles(targetName: target.name, copyFiles: $0, buildPhaseFiles: $1) }
 
         let headersBuildPhaseFiles = getBuildFilesForPhase(.headers)
@@ -1211,6 +1219,7 @@ public class PBXProjGenerator {
 
         buildPhases += copyFilesBuildPhasesFiles
             .filter { $0.key.phaseOrder == .postCompile }
+            .sorted { $0.key.sortKey < $1.key.sortKey }
             .map { generateCopyFiles(targetName: target.name, copyFiles: $0, buildPhaseFiles: $1) }
 
         if !carthageFrameworksToEmbed.isEmpty {
@@ -1305,7 +1314,7 @@ public class PBXProjGenerator {
         if !customCopyDependenciesReferences.isEmpty {
             
             let splitted = splitCopyDepsByDestination(customCopyDependenciesReferences)
-            for (phase, references) in splitted {
+            for (phase, references) in splitted.sorted(by: { $0.key.sortKey < $1.key.sortKey }) {
                 
                 guard let destination = phase.destination.destination else { continue }
                 
@@ -1365,7 +1374,7 @@ public class PBXProjGenerator {
 
             // automatically calculate bundle id
             if let bundleIdPrefix = project.options.bundleIdPrefix,
-                !project.targetHasBuildSetting("PRODUCT_BUNDLE_IDENTIFIER", target: target, config: config) {
+                project.getTargetBuildSetting("PRODUCT_BUNDLE_IDENTIFIER", target: target, config: config) == nil {
                 let characterSet = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-.")).inverted
                 let escapedTargetName = target.name
                     .replacingOccurrences(of: "_", with: "-")
@@ -1733,6 +1742,14 @@ extension PBXFileElement {
         } else {
             return 0
         }
+    }
+}
+
+private extension BuildPhaseSpec.CopyFilesSettings {
+
+    /// Keeps the order of copy phases the same between generations
+    var sortKey: (String, String, String) {
+        (destination.rawValue, subpath, phaseOrder.rawValue)
     }
 }
 

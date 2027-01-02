@@ -522,6 +522,43 @@ class SchemeGeneratorTests: XCTestCase {
                 try expect(xcscheme.launchAction?.macroExpansion?.buildableName) == "MyApp.app"
             }
 
+            $0.it("generates an extension scheme that also builds the host app") {
+                let hostApp = Target(name: "App", type: .application, platform: .iOS)
+                let shareExtension = Target(name: "ShareExtension", type: .appExtension, platform: .iOS)
+
+                func generateScheme(run: Scheme.Run) throws -> XCScheme {
+                    let scheme = Scheme(
+                        name: "Scheme",
+                        build: Scheme.Build(targets: [
+                            Scheme.BuildTarget(target: .local(hostApp.name)),
+                            Scheme.BuildTarget(target: .local(shareExtension.name)),
+                        ]),
+                        run: run
+                    )
+                    let project = Project(name: "test", targets: [hostApp, shareExtension], schemes: [scheme])
+                    let xcodeProject = try project.generateXcodeProject()
+                    return try unwrap(xcodeProject.sharedData?.schemes.first)
+                }
+
+                let extensionScheme = try generateScheme(run: Scheme.Run(config: "Debug", askForAppToLaunch: true))
+                try expect(extensionScheme.wasCreatedForAppExtension) == true
+                try expect(extensionScheme.launchAction?.askForAppToLaunch) == true
+                try expect(extensionScheme.launchAction?.launchAutomaticallySubstyle) == "2"
+                try expect(extensionScheme.launchAction?.runnable?.buildableReference?.blueprintName) == shareExtension.name
+
+                // Without asking which app to launch, the scheme still runs the app
+                let appScheme = try generateScheme(run: Scheme.Run(config: "Debug"))
+                try expect(appScheme.wasCreatedForAppExtension).to.beNil()
+                try expect(appScheme.launchAction?.runnable?.buildableReference?.blueprintName) == hostApp.name
+
+                // An explicit executable takes precedence
+                var explicitRun = Scheme.Run(config: "Debug", askForAppToLaunch: true)
+                explicitRun.executable = hostApp.name
+                let explicitScheme = try generateScheme(run: explicitRun)
+                try expect(explicitScheme.wasCreatedForAppExtension).to.beNil()
+                try expect(explicitScheme.launchAction?.runnable?.buildableReference?.blueprintName) == hostApp.name
+            }
+
             $0.it("allows to override test macroExpansion") {
                 let app = Target(
                     name: "MyApp",
@@ -596,6 +633,28 @@ class SchemeGeneratorTests: XCTestCase {
                 try expect(xcscheme.testAction?.macroExpansion?.buildableName) == "MockApp.app"
             }
 
+            $0.it("generates a target scheme with a test target from another project") {
+                let directory = try Path.uniqueTemporary()
+                defer { try? directory.delete() }
+                let externalProject = directory + "Other.xcodeproj"
+                let other = Project(name: "Other", targets: [frameworkTest])
+                try other.generateXcodeProject().write(path: externalProject)
+
+                var target = app
+                target.scheme = try TargetScheme(jsonDictionary: ["testTargets": [["project": "External/MyFrameworkTests"]]])
+                let project = Project(
+                    name: "test",
+                    targets: [target, framework],
+                    projectReferences: [ProjectReference(name: "External", path: externalProject.string)]
+                )
+
+                let xcodeProject = try project.generateXcodeProject()
+                let xcscheme = try unwrap(xcodeProject.sharedData?.schemes.first)
+                let buildableReference = try unwrap(xcscheme.testAction?.testables.first?.buildableReference)
+                try expect(buildableReference.blueprintName) == frameworkTest.name
+                try expect(buildableReference.referencedContainer) == "container:\(externalProject.string)"
+            }
+
             $0.it("generates scheme with test target of local swift package") {
                 let targetScheme = TargetScheme(
                     testTargets: [Scheme.Test.TestTarget(targetReference: TestableTargetReference(name: "XcodeGenKitTests", location: .package("XcodeGen")))])
@@ -621,6 +680,25 @@ class SchemeGeneratorTests: XCTestCase {
                 try expect(buildableReference.blueprintName) == "XcodeGenKitTests"
                 try expect(buildableReference.buildableName) == "XcodeGenKitTests"
                 try expect(buildableReference.referencedContainer) == "container:../"
+            }
+
+            $0.it("uses WRAPPER_EXTENSION for buildableName in schemes") {
+                let driver = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(groups: ["DriverGroup"]),
+                    scheme: TargetScheme()
+                )
+                let project = Project(
+                    name: "AudioPlugins",
+                    targets: [driver],
+                    settingGroups: ["DriverGroup": Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])]
+                )
+                let xcodeProject = try project.generateXcodeProject()
+                let xcscheme = try unwrap(xcodeProject.sharedData?.schemes.first)
+                let buildableReference = try unwrap(xcscheme.buildAction?.buildActionEntries.first?.buildableReference)
+                try expect(buildableReference.buildableName) == "MyAudioPlugin.driver"
             }
 
             $0.it("generates scheme capturing screenshots automatically and deleting on success") {

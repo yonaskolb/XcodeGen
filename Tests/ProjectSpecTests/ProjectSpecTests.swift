@@ -66,6 +66,63 @@ class ProjectSpecTests: XCTestCase {
                 try expect(staticLibrary.filename) == "libMyStaticLibrary.a"
                 try expect(dynamicLibrary.filename) == "MyDynamicLibrary.dylib"
             }
+
+            $0.it("uses WRAPPER_EXTENSION for wrapper product types") {
+                let driver = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])
+                )
+                let leadingDot = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": ".driver"])
+                )
+                let emptyExtension = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": ""])
+                )
+                let variableExtension = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "$(CUSTOM_EXT)"])
+                )
+
+                try expect(driver.filename) == "MyAudioPlugin.driver"
+                try expect(leadingDot.filename) == "MyAudioPlugin.driver"
+                try expect(emptyExtension.filename) == "MyAudioPlugin.bundle"
+                try expect(variableExtension.filename) == "MyAudioPlugin.bundle"
+            }
+
+            $0.it("ignores WRAPPER_EXTENSION for non-wrapper product types") {
+                let staticLibWithWrapper = Target(
+                    name: "MyStaticLibrary",
+                    type: .staticLibrary,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])
+                )
+                let dynamicLibWithWrapper = Target(
+                    name: "MyDynamicLibrary",
+                    type: .dynamicLibrary,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])
+                )
+                let toolWithWrapper = Target(
+                    name: "MyTool",
+                    type: .commandLineTool,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])
+                )
+
+                try expect(staticLibWithWrapper.filename) == "libMyStaticLibrary.a"
+                try expect(dynamicLibWithWrapper.filename) == "MyDynamicLibrary.dylib"
+                try expect(toolWithWrapper.filename) == "MyTool"
+            }
         }
     }
 
@@ -394,6 +451,28 @@ class ProjectSpecTests: XCTestCase {
                     build: .init(targets: [.init(target: "invalidProjectRef/target1")])
                 )]
                 try expectValidationError(project, .invalidProjectReference(scheme: "scheme1", reference: "invalidProjectRef"))
+            }
+
+            $0.it("rejects an unknown project in a target scheme even when a local test target has the same name") {
+                let scheme = TargetScheme(testTargets: ["Missing/Tests"])
+                let project = Project(name: "test", targets: [
+                    Target(name: "App", type: .application, platform: .iOS, scheme: scheme),
+                    Target(name: "Tests", type: .unitTestBundle, platform: .iOS),
+                ])
+
+                try expectValidationError(project, .invalidProjectReference(scheme: "App", reference: "Missing"))
+            }
+
+            $0.it("rejects extra or empty path components in external test targets") {
+                let scheme = try TargetScheme(jsonDictionary: [
+                    "testTargets": [["project": "External/Tests/typo"], "External//Tests"],
+                ])
+                let project = Project(name: "test", targets: [
+                    Target(name: "App", type: .application, platform: .iOS, scheme: scheme),
+                ])
+
+                try expectValidationError(project, .invalidTargetSchemeTest(target: "App", testTarget: "External/Tests/typo"))
+                try expectValidationError(project, .invalidTargetSchemeTest(target: "App", testTarget: "External//Tests"))
             }
 
             $0.it("fails with invalid project reference path") {
@@ -761,6 +840,58 @@ class ProjectSpecTests: XCTestCase {
         }
     }
 
+    func testCacheFileTracksBuildScriptFileContent() {
+        describe {
+            let directoryPath = Path(components: [NSTemporaryDirectory(), ProcessInfo.processInfo.globallyUniqueString])
+
+            $0.after {
+                try? directoryPath.delete()
+            }
+
+            $0.it("changes when a build script file changes") {
+                try directoryPath.mkpath()
+                try (directoryPath + "project.yml").write("""
+                name: Test
+                targets:
+                  App:
+                    type: application
+                    platform: iOS
+                    preBuildScripts:
+                      - path: pre.sh
+                    postCompileScripts:
+                      - path: compile.sh
+                    postBuildScripts:
+                      - path: post.sh
+                aggregateTargets:
+                  Tools:
+                    targets: []
+                    buildScripts:
+                      - path: tools.sh
+                """)
+                let scripts = ["pre.sh", "compile.sh", "post.sh", "tools.sh"]
+                for script in scripts {
+                    try (directoryPath + script).write("echo 1\n")
+                }
+
+                func cacheString() throws -> String {
+                    let loader = SpecLoader(version: try Version("1.0.0"))
+                    _ = try loader.loadProject(path: directoryPath + "project.yml")
+                    return try unwrap(loader.generateCacheFile()).string
+                }
+
+                var previous = try cacheString()
+                try expect(try cacheString()) == previous
+
+                for script in scripts {
+                    try (directoryPath + script).write("echo 2\n")
+                    let changed = try cacheString()
+                    try expect(changed) != previous
+                    previous = changed
+                }
+            }
+        }
+    }
+
     func testDefaultExcludedFiles() {
         describe {
             $0.it("matches default excluded file names and extensions") {
@@ -815,7 +946,8 @@ class ProjectSpecTests: XCTestCase {
                                                                            optional: true,
                                                                            buildPhase: .resources,
                                                                            headerVisibility: .private,
-                                                                           createIntermediateGroups: true)],
+                                                                           createIntermediateGroups: true,
+                                                                           attributes: ["CodeSignOnCopy"])],
                                                     dependencies: [Dependency(type: .carthage(findFrameworks: true, linkType: .dynamic),
                                                                               reference: "reference",
                                                                               embed: true,
@@ -823,7 +955,12 @@ class ProjectSpecTests: XCTestCase {
                                                                               link: true,
                                                                               implicit: true,
                                                                               weakLink: true,
-                                                                              copyPhase: BuildPhaseSpec.CopyFilesSettings(destination: .frameworks, subpath: "example", phaseOrder: .postCompile))],
+                                                                              copyPhase: BuildPhaseSpec.CopyFilesSettings(destination: .frameworks, subpath: "example", phaseOrder: .postCompile)),
+                                                                   Dependency(type: .package(products: ["Yams", "CYaml"]),
+                                                                              reference: "Yams",
+                                                                              platformFilter: .iOS),
+                                                                   Dependency(type: .sdk(root: "DEVELOPER_DIR"),
+                                                                              reference: "Library/Frameworks/Testing.framework")],
                                                     info: Plist(path: "info.plist", attributes: ["foo": "bar"]),
                                                     entitlements: Plist(path: "entitlements.plist", attributes: ["foo": "bar"]),
                                                     transitivelyLinkDependencies: true,
@@ -890,7 +1027,7 @@ class ProjectSpecTests: XCTestCase {
                                                                                                               parallelizable: false)],
                                                                          configVariants: ["foo"],
                                                                          gatherCoverageData: true,
-                                                                         coverageTargets: ["App"],
+                                                                         coverageTargets: ["App", .package("Yams/YamsTests")],
                                                                          storeKitConfiguration: "Configuration.storekit",
                                                                          disableMainThreadChecker: true,
                                                                          stopOnEveryMainThreadCheckerIssue: false,
@@ -988,6 +1125,7 @@ class ProjectSpecTests: XCTestCase {
                                                                     storeKitConfiguration: "Configuration.storekit"),
                                                     test: Scheme.Test(config: "Config",
                                                                       gatherCoverageData: true,
+                                                                      coverageTargets: ["foo", .package("Yams/YamsTests")],
                                                                       enableAddressSanitizer: true,
                                                                       enableASanStackUseAfterReturn: true,
                                                                       enableThreadSanitizer: true,
@@ -998,7 +1136,13 @@ class ProjectSpecTests: XCTestCase {
                                                                       commandLineArguments: ["foo": true],
                                                                       targets: [Scheme.Test.TestTarget(targetReference: "foo",
                                                                                                        randomExecutionOrder: false,
-                                                                                                       parallelizable: false)],
+                                                                                                       parallelizable: false),
+                                                                                Scheme.Test.TestTarget(targetReference: "bar",
+                                                                                                       location: "test.gpx",
+                                                                                                       skipped: true,
+                                                                                                       skippedTests: ["Test/testSkipped()"],
+                                                                                                       selectedTests: ["Test/testSelected()"]),
+                                                                                Scheme.Test.TestTarget(targetReference: .package("Yams/YamsTests"))],
                                                                       preActions: [Scheme.ExecutionAction(name: "preAction",
                                                                                                           script: "bar",
                                                                                                           settingsTarget: "foo")],
@@ -1054,8 +1198,10 @@ class ProjectSpecTests: XCTestCase {
                                                         defaultConfig: "defaultConfig",
                                                         transitivelyLinkDependencies: true,
                                                         groupSortPosition: .top,
+                                                        groupOrdering: [GroupOrdering(pattern: "^App$", order: ["Sources", "Resources"])],
                                                         generateEmptyDirectories: true,
-                                                        findCarthageFrameworks: false),
+                                                        findCarthageFrameworks: false,
+                                                        defaultSourceDirectoryType: .syncedFolder),
                                    fileGroups: ["foo", "bar"],
                                    configFiles: ["configFiles": "bar"],
                                    attributes: ["attributes": "bar"])

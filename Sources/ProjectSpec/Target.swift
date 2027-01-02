@@ -66,14 +66,33 @@ public struct Target: ProjectTarget {
     }
 
     public var filename: String {
+        filename(wrapperExtension: settings.buildSettings["WRAPPER_EXTENSION"]?.stringValue)
+    }
+
+    public func filename(wrapperExtension: String?) -> String {
         var filename = productName
-        if let fileExtension = type.fileExtension {
+        let resolvedExtension: String?
+        if type.hasWrapperExtension,
+           let customExtension = Self.sanitizedWrapperExtension(wrapperExtension) {
+            resolvedExtension = customExtension
+        } else {
+            resolvedExtension = type.fileExtension
+        }
+        if let fileExtension = resolvedExtension {
             filename += ".\(fileExtension)"
         }
         if type == .staticLibrary {
             filename = "lib\(filename)"
         }
         return filename
+    }
+
+    private static func sanitizedWrapperExtension(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = trimmed.hasPrefix(".") ? String(trimmed.drop(while: { $0 == "." })) : trimmed
+        guard !normalized.isEmpty, !normalized.contains("$") else { return nil }
+        return normalized
     }
 
     public init(

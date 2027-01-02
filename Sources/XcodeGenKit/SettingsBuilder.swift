@@ -60,6 +60,12 @@ extension Project {
             buildSettings += SettingsPresetFile.platform(platform).getBuildSettings()
             buildSettings += SettingsPresetFile.product(target.type).getBuildSettings()
             buildSettings += SettingsPresetFile.productPlatform(target.type, platform).getBuildSettings()
+
+            // Prevent the iOS device family preset from overwriting the project settings.
+            // Other platforms only support one device family, so they keep the preset
+            if platform == .iOS, getBuildSettings(settings: settings, config: config)["TARGETED_DEVICE_FAMILY"] != nil {
+                buildSettings.removeValue(forKey: "TARGETED_DEVICE_FAMILY")
+            }
             
             if target.platform == .auto {
                 // this fix is necessary because the platform preset overrides the original value
@@ -124,7 +130,9 @@ extension Project {
 
         buildSettings += settings.buildSettings
 
-        for (configVariant, settings) in settings.configSettings {
+        // Longer names are applied last, so the most specific match wins and an exact match always does
+        let configVariants = settings.configSettings.sorted { ($0.key.count, $0.key) < ($1.key.count, $1.key) }
+        for (configVariant, settings) in configVariants {
             let isPartialMatch = config.name.lowercased().contains(configVariant.lowercased())
             if isPartialMatch {
                 let exactConfig = getConfig(configVariant)
@@ -138,14 +146,22 @@ extension Project {
         return buildSettings
     }
 
-    // combines all levels of a target's settings: target, target config, project, project config
-    public func getCombinedBuildSetting(_ setting: String, target: ProjectTarget, config: Config) -> BuildSetting? {
+    // gets a target's own setting: target settings and target config file
+    public func getTargetBuildSetting(_ setting: String, target: ProjectTarget, config: Config) -> BuildSetting? {
         if let target = target as? Target,
             let value = getTargetBuildSettings(target: target, config: config)[setting] {
             return value
         }
         if let configFilePath = target.configFiles[config.name],
             let value = loadConfigFileBuildSettings(path: configFilePath)?[setting] {
+            return value
+        }
+        return nil
+    }
+
+    // combines all levels of a target's settings: target, target config, project, project config
+    public func getCombinedBuildSetting(_ setting: String, target: ProjectTarget, config: Config) -> BuildSetting? {
+        if let value = getTargetBuildSetting(setting, target: target, config: config) {
             return value
         }
         if let value = getProjectBuildSettings(config: config)[setting] {
@@ -158,12 +174,27 @@ extension Project {
         return nil
     }
 
+    public func targetFilename(for target: Target) -> String {
+        guard target.type.hasWrapperExtension else {
+            return target.filename
+        }
+        let wrapperExtension: String?
+        if let defaultConfigName = options.defaultConfig,
+           let defaultConfig = getConfig(defaultConfigName) {
+            wrapperExtension = getCombinedBuildSetting("WRAPPER_EXTENSION", target: target, config: defaultConfig)?.stringValue
+        } else if let firstConfig = configs.first {
+            wrapperExtension = getCombinedBuildSetting("WRAPPER_EXTENSION", target: target, config: firstConfig)?.stringValue
+        } else {
+            wrapperExtension = target.settings.buildSettings["WRAPPER_EXTENSION"]?.stringValue
+        }
+        return target.filename(wrapperExtension: wrapperExtension)
+    }
+
     /// The `INFOPLIST_FILE` from the target's own xcconfig file, unless `settings` or `info` in the spec override it
     func getConfigFileInfoPlist(target: Target, config: Config) -> String? {
         guard target.info == nil,
-            getTargetBuildSettings(target: target, config: config)["INFOPLIST_FILE"] == nil,
-            let configFilePath = target.configFiles[config.name] else { return nil }
-        return loadConfigFileBuildSettings(path: configFilePath)?["INFOPLIST_FILE"]?.stringValue
+            getTargetBuildSettings(target: target, config: config)["INFOPLIST_FILE"] == nil else { return nil }
+        return getTargetBuildSetting("INFOPLIST_FILE", target: target, config: config)?.stringValue
     }
 
     public func getBoolBuildSetting(_ setting: String, target: ProjectTarget, config: Config) -> Bool? {

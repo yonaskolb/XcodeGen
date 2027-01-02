@@ -18,7 +18,21 @@ class SourceGenerator {
     private var fileReferencesByPath: [String: PBXFileElement] = [:]
     private var groupsByPath: [Path: PBXGroup] = [:]
     private var variantGroupsByPath: [Path: PBXVariantGroup] = [:]
+    private var variantGroupsWithoutBaseLocalisation: Set<ObjectIdentifier> = []
     private var syncedGroupsByPath: [String: PBXFileSystemSynchronizedRootGroup] = [:]
+    // File groups are generated before the target sources populate syncedGroupsByPath.
+    private lazy var syncedFolderSources: [Path: TargetSource] = {
+        var sources: [Path: TargetSource] = [:]
+        for target in project.targets {
+            for source in target.sources {
+                let path = (project.basePath + source.path).normalize()
+                if sources[path] == nil, resolvedTargetSourceType(for: source, at: path) == .syncedFolder {
+                    sources[path] = source
+                }
+            }
+        }
+        return sources
+    }()
     // Each file element has a single navigator parent, independent of target membership.
     private var parentGroupByElement: [ObjectIdentifier: PBXGroup] = [:]
 
@@ -26,6 +40,7 @@ class SourceGenerator {
     let pbxProj: PBXProj
 
     private(set) var knownRegions: Set<String> = []
+    private(set) var knownAssetTags: Set<String> = []
 
     /// The effective base path for resolving group and file paths in the generated project.
     /// Uses `projectDirectory` when the xcodeproj is generated in a different location than the spec.
@@ -94,7 +109,13 @@ class SourceGenerator {
 
     // get groups without build files. Use for Project.fileGroups
     func getFileGroups(path: String) throws {
-        _ = try getSourceFiles(targetType: .none, targetSource: TargetSource(path: path), buildPhases: [:])
+        let groupPath = (project.basePath + path).normalize()
+        guard syncedFolderSources[groupPath] == nil, !isInsideSyncedFolder(path: groupPath) else { return }
+
+        // Walk the parent as a group even when the default directory type is syncedFolder.
+        let containsSyncedFolder = syncedFolderSources.keys.contains { $0.string.hasPrefix(groupPath.string + "/") }
+        let source = TargetSource(path: path, type: containsSyncedFolder ? .group : nil)
+        _ = try getSourceFiles(targetType: .none, targetSource: source, buildPhases: [:])
     }
 
     func getFileType(path: Path) -> FileType? {
@@ -184,6 +205,7 @@ class SourceGenerator {
 
         if chosenBuildPhase == .resources && !assetTags.isEmpty {
             settings["ASSET_TAGS"] = .array(assetTags)
+            knownAssetTags.formUnion(assetTags)
         }
         
         let platforms = makeDestinationFilters(for: path, with: targetSource.destinationFilters, or: targetSource.inferDestinationFiltersByPath)
@@ -213,6 +235,14 @@ class SourceGenerator {
 
         guard !isInsideSyncedFolder(path: path) else {
             return getFileReference(path: path, inPath: basePath, sourceTree: .sourceRoot)
+        }
+
+        if createIntermediateGroups && parentPath == project.basePath {
+            let fileReference = getFileReference(path: path, inPath: basePath)
+            if parentGroupByElement[ObjectIdentifier(fileReference)] == nil {
+                rootGroups.insert(fileReference)
+            }
+            return fileReference
         }
 
         let fileReference = getFileReference(path: path, inPath: parentPath)
@@ -294,16 +324,9 @@ class SourceGenerator {
     }
 
     /// Whether the given path falls inside a target source configured as a synced folder.
-    /// Checks the project spec directly because configFiles are resolved before target sources
-    /// populate `syncedGroupsByPath`.
     func isInsideSyncedFolder(path: Path) -> Bool {
-        let relativePath = (try? path.relativePath(from: project.basePath)) ?? path
-        return project.targets.contains { target in
-            target.sources.contains { source in
-                resolvedTargetSourceType(for: source, at: project.basePath + source.path) == .syncedFolder
-                    && relativePath.string.hasPrefix(source.path + "/")
-            }
-        }
+        let normalizedPath = path.normalize().string
+        return syncedFolderSources.keys.contains { normalizedPath.hasPrefix($0.string + "/") }
     }
 
     /// returns a default build phase for a given path. This is based off the filename
@@ -351,7 +374,8 @@ class SourceGenerator {
 
                 // only add the children that aren't already in the cachedGroup
                 // Check equality by path and sourceTree because XcodeProj.PBXObject.== is very slow.
-                if !cachedGroupChildren.contains(where: { $0.name == child.name && $0.path == child.path && $0.sourceTree == child.sourceTree }) {
+                // Variant groups have no path, so ones with the same name can still have different localisations.
+                if child is PBXVariantGroup || !cachedGroupChildren.contains(where: { $0.name == child.name && $0.path == child.path && $0.sourceTree == child.sourceTree }) {
                     cachedGroupChildren.append(child)
                     child.parent = cachedGroup
                     parentGroupByElement[childID] = cachedGroup
@@ -403,7 +427,8 @@ class SourceGenerator {
         for element in elements where rootGroups.contains(element) {
             rootGroups.remove(element)
             // Top-level group paths are relative to the project; nested group paths are relative to their parent.
-            guard element is PBXGroup, element.sourceTree == .group, let elementPath = element.path else { continue }
+            guard element is PBXGroup || element is PBXFileSystemSynchronizedRootGroup,
+                  element.sourceTree == .group, let elementPath = element.path else { continue }
             let relativePath = Path(elementPath).lastComponent
             element.path = relativePath
             if element.name == relativePath {
@@ -426,6 +451,46 @@ class SourceGenerator {
             variantGroupsByPath[path] = variantGroup
         }
         return variantGroup
+    }
+
+    /// Returns a variant group with exactly these localisations of a file that isn't in the base localisation.
+    /// Returns nil if any of them is already in another group, for example because another target uses different
+    /// localisations. Sharing that group would add localisations this target doesn't have.
+    private func getVariantGroup(localisedFiles: [Path], inPath: Path) -> PBXVariantGroup? {
+        let fileReferences = localisedFiles.map { getLocalisedFileReference(path: $0, inPath: inPath) }
+
+        if let cachedGroup = parentGroupByElement[ObjectIdentifier(fileReferences[0])] as? PBXVariantGroup,
+           cachedGroup.children.elementsEqual(fileReferences, by: { $0 === $1 }) {
+            return cachedGroup
+        }
+        guard fileReferences.allSatisfy({ parentGroupByElement[ObjectIdentifier($0)] == nil }) else { return nil }
+
+        removeRootGroupMembership(from: fileReferences)
+        let variantGroup = addObject(
+            PBXVariantGroup(
+                children: fileReferences,
+                sourceTree: .group,
+                name: localisedFiles[0].lastComponent
+            )
+        )
+        fileReferences.forEach { setParentIfNeeded(variantGroup, of: $0) }
+        variantGroupsWithoutBaseLocalisation.insert(ObjectIdentifier(variantGroup))
+        return variantGroup
+    }
+
+    /// Whether the variant group was created for files that aren't in the base localisation.
+    func isWithoutBaseLocalisation(_ variantGroup: PBXVariantGroup) -> Bool {
+        variantGroupsWithoutBaseLocalisation.contains(ObjectIdentifier(variantGroup))
+    }
+
+    private func setParentIfNeeded(_ group: PBXGroup, of child: PBXFileElement) {
+        guard parentGroupByElement[ObjectIdentifier(child)] == nil else { return }
+        child.parent = group
+        parentGroupByElement[ObjectIdentifier(child)] = group
+    }
+
+    private func getLocalisedFileReference(path: Path, inPath: Path) -> PBXFileElement {
+        getFileReference(path: path, inPath: inPath, name: path.parent().lastComponentWithoutExtension)
     }
 
     /// Returns the expanded set of excluded paths for a target source by resolving its exclude glob patterns.
@@ -566,10 +631,14 @@ class SourceGenerator {
 
 
     /// Gets all the children paths that aren't excluded
-    private func getSourceChildren(targetSource: TargetSource, dirPath: Path, excludePaths: Set<Path>, includePaths: SortedArray<Path>?) throws -> [Path] {
+    private func getSourceChildren(isFileGroup: Bool, dirPath: Path, excludePaths: Set<Path>, includePaths: SortedArray<Path>?) throws -> [Path] {
         try dirPath.children()
             .filter {
                 if $0.isDirectory {
+                    if isFileGroup, let source = syncedFolderSources[$0.normalize()] {
+                        // Keep empty synced folders, but let the target place those with a custom parent.
+                        return (source.group ?? "").isEmpty
+                    }
                     let children = try $0.children()
 
                     if children.isEmpty {
@@ -600,7 +669,7 @@ class SourceGenerator {
         buildPhases: [Path: BuildPhaseSpec]
     ) throws -> (sourceFiles: [SourceFile], groups: [PBXGroup]) {
 
-        let children = try getSourceChildren(targetSource: targetSource, dirPath: path, excludePaths: excludePaths, includePaths: includePaths)
+        let children = try getSourceChildren(isFileGroup: targetType == .none, dirPath: path, excludePaths: excludePaths, includePaths: includePaths)
 
         let createIntermediateGroups = targetSource.createIntermediateGroups ?? project.options.createIntermediateGroups
         let nonLocalizedChildren = children.filter { $0.extension != "lproj" }
@@ -634,6 +703,14 @@ class SourceGenerator {
         var groups: [PBXGroup] = []
 
         for path in directories {
+            if targetType == .none, let source = syncedFolderSources[path.normalize()] {
+                // Reuse the target's synced folder instead of enumerating its files into a PBXGroup.
+                let folder = TargetSource(path: source.path, name: source.name, type: .syncedFolder, createIntermediateGroups: false)
+                let files = try getSourceFiles(targetType: targetType, targetSource: folder, buildPhases: buildPhases)
+                groupChildren += files.map(\.fileReference)
+                allSourceFiles += files
+                continue
+            }
 
             let subGroups = try getGroupSources(
                 targetType: targetType,
@@ -689,6 +766,12 @@ class SourceGenerator {
                 .filter { self.isIncludedPath($0, excludePaths: excludePaths, includePaths: includePaths) }
                 .sorted()
             for filePath in filePaths {
+                // another target with a different base localisation may already have grouped this file
+                let fileReference = getLocalisedFileReference(path: filePath, inPath: path)
+                if variantGroupsByPath[filePath] == nil, parentGroupByElement[ObjectIdentifier(fileReference)] is PBXVariantGroup {
+                    continue
+                }
+
                 let variantGroup = getVariantGroup(path: filePath, inPath: path)
                 groupChildren.append(variantGroup)
                 baseLocalisationVariantGroups.append(variantGroup)
@@ -703,8 +786,8 @@ class SourceGenerator {
         }
 
         // add references to localised resources into base localisation variant groups
+        var filesWithoutBaseLocalisation: [String: [Path]] = [:]
         for localisedDirectory in localisedDirectories {
-            let localisationName = localisedDirectory.lastComponentWithoutExtension
             let filePaths = try localisedDirectory.children()
                 .filter { self.isIncludedPath($0, excludePaths: excludePaths, includePaths: includePaths) }
                 .sorted { $0.lastComponent < $1.lastComponent }
@@ -719,27 +802,48 @@ class SourceGenerator {
                         Path($0.name!).lastComponentWithoutExtension == filePath.lastComponentWithoutExtension
                     }
 
-                let fileReference = getFileReference(
-                    path: filePath,
-                    inPath: path,
-                    name: variantGroup != nil ? localisationName : filePath.lastComponent
-                )
-
                 if let variantGroup = variantGroup {
+                    let fileReference = getLocalisedFileReference(path: filePath, inPath: path)
                     if !variantGroup.children.contains(fileReference) {
                         variantGroup.children.append(fileReference)
+                        setParentIfNeeded(variantGroup, of: fileReference)
                     }
                 } else {
-                    // add SourceFile to group if there is no Base.lproj directory
-                    let sourceFile = generateSourceFile(targetType: targetType,
-                                                        targetSource: targetSource,
-                                                        path: filePath,
-                                                        fileReference: fileReference,
-                                                        buildPhases: buildPhases)
-                    allSourceFiles.append(sourceFile)
-                    groupChildren.append(fileReference)
+                    filesWithoutBaseLocalisation[filePath.lastComponent, default: []].append(filePath)
                 }
             }
+        }
+
+        // files that aren't in the base localisation get a variant group of their own
+        for (_, filePaths) in filesWithoutBaseLocalisation.sorted(by: { $0.key < $1.key }) {
+            // files with their own build phase, like an Info.plist, can't share a build file with other localisations
+            let hasBuildPhase = filePaths.contains { buildPhases[$0] != nil }
+            if !hasBuildPhase, let variantGroup = getVariantGroup(localisedFiles: filePaths, inPath: path) {
+                groupChildren.append(variantGroup)
+                allSourceFiles.append(generateSourceFile(targetType: targetType,
+                                                         targetSource: targetSource,
+                                                         path: filePaths[0],
+                                                         fileReference: variantGroup,
+                                                         buildPhases: buildPhases))
+            } else {
+                for filePath in filePaths {
+                    let fileReference = getLocalisedFileReference(path: filePath, inPath: path)
+                    if parentGroupByElement[ObjectIdentifier(fileReference)] == nil {
+                        fileReference.name = filePath.lastComponent
+                    }
+                    groupChildren.append(fileReference)
+                    allSourceFiles.append(generateSourceFile(targetType: targetType,
+                                                             targetSource: targetSource,
+                                                             path: filePath,
+                                                             fileReference: fileReference,
+                                                             buildPhases: buildPhases))
+                }
+            }
+        }
+
+        // A custom group may have moved all the children out of this file group.
+        if targetType == .none, !isBaseGroup, groupChildren.isEmpty, !project.options.generateEmptyDirectories {
+            return ([], [])
         }
 
         let group = getGroup(
@@ -872,7 +976,7 @@ class SourceGenerator {
             }
             sourceReference = syncedRootGroup
 
-            if !(createIntermediateGroups || hasCustomParent) || path.parent() == project.basePath {
+            if syncedRootGroup.parent == nil, (!createIntermediateGroups && !hasCustomParent) || path.parent() == project.basePath {
                 rootGroups.insert(syncedRootGroup)
             }
 
@@ -894,7 +998,7 @@ class SourceGenerator {
         } else if createIntermediateGroups {
             createIntermediaGroups(for: sourceReference, at: sourcePath)
             if type != .folder {
-                try makePathRelative(for: sourceReference, at: sourcePath)
+                try makePathRelative(for: sourceReference, at: sourcePath, name: type == .syncedFolder ? targetSource.name : nil)
             }
         }
 

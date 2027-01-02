@@ -445,6 +445,38 @@ class PBXProjGeneratorTests: XCTestCase {
         }
     }
 
+    func testCopyFilesPhaseOrdering() throws {
+        let directoryPath = Path("TestDirectory")
+        try? directoryPath.delete()
+        defer { try? directoryPath.delete() }
+
+        let destinations: [BuildPhaseSpec.CopyFilesSettings.Destination] = [.wrapper, .sharedSupport, .resources, .plugins, .frameworks, .executables]
+        let copyPhases = destinations.map { BuildPhaseSpec.CopyFilesSettings(destination: $0, subpath: "", phaseOrder: .postCompile) }
+
+        try directoryPath.mkpath()
+        for destination in destinations {
+            try (directoryPath + "\(destination).txt").write("")
+        }
+
+        let frameworks = destinations.map { Target(name: "Framework_\($0)", type: .framework, platform: .macOS) }
+        let app = Target(
+            name: "App",
+            type: .application,
+            platform: .macOS,
+            sources: copyPhases.map { TargetSource(path: "\($0.destination).txt", buildPhase: .copyFiles($0)) },
+            dependencies: zip(frameworks, copyPhases).map { Dependency(type: .target, reference: $0.name, link: false, copyPhase: $1) }
+        )
+        let project = Project(basePath: directoryPath, name: "Test", targets: [app] + frameworks)
+
+        let pbxProj = try project.generatePbxProj()
+        let target = try XCTUnwrap(pbxProj.nativeTargets.first { $0.name == app.name })
+        let phases = target.buildPhases.compactMap { $0 as? PBXCopyFilesBuildPhase }
+        let expected: [PBXCopyFilesBuildPhase.SubFolder] = [.executables, .frameworks, .plugins, .resources, .sharedSupport, .wrapper]
+
+        XCTAssertEqual(phases.filter { $0.name == nil }.map(\.dstSubfolderSpec), expected)
+        XCTAssertEqual(phases.filter { $0.name == "Embed Dependencies" }.map(\.dstSubfolderSpec), expected)
+    }
+
     func testDefaultLastUpgradeCheckWhenUserDidSpecifyInvalidValue() throws {
         let lastUpgradeKey = "LastUpgradeCheck"
         let attributes: [String: Any] = [lastUpgradeKey: 1234]
@@ -705,6 +737,77 @@ class PBXProjGeneratorTests: XCTestCase {
 
                 try expect(targets?.last?.buildPhases.first).to.beOfType(PBXSourcesBuildPhase.self)
                 try expect(targets?.last?.buildPhases.last).to.beOfType(PBXResourcesBuildPhase.self)
+            }
+        }
+    }
+
+    func testProductFilenameRespectsWrapperExtension() {
+        describe {
+            $0.it("uses WRAPPER_EXTENSION from target, settingGroups, and project settings") {
+                let driver = Target(
+                    name: "MyAudioPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])
+                )
+                let groupedPlugin = Target(
+                    name: "GroupedPlugin",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(groups: ["DriverGroup"])
+                )
+                let kext = Target(
+                    name: "MyKext",
+                    type: .bundle,
+                    platform: .macOS,
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "kext"])
+                )
+                let project = Project(
+                    name: "AudioPlugins",
+                    targets: [driver, groupedPlugin, kext],
+                    settingGroups: ["DriverGroup": Settings(buildSettings: ["WRAPPER_EXTENSION": "driver"])]
+                )
+
+                let pbxProj = try project.generatePbxProj()
+
+                let driverProduct = try unwrap(pbxProj.targets(named: "MyAudioPlugin").first?.product)
+                try expect(driverProduct.path) == "MyAudioPlugin.driver"
+                try expect(driverProduct.explicitFileType) == "wrapper.cfbundle"
+
+                let groupedProduct = try unwrap(pbxProj.targets(named: "GroupedPlugin").first?.product)
+                try expect(groupedProduct.path) == "GroupedPlugin.driver"
+                try expect(groupedProduct.explicitFileType) == "wrapper.cfbundle"
+
+                let kextProduct = try unwrap(pbxProj.targets(named: "MyKext").first?.product)
+                try expect(kextProduct.path) == "MyKext.kext"
+                try expect(kextProduct.explicitFileType) == "wrapper.kernel-extension"
+            }
+
+            $0.it("applies project WRAPPER_EXTENSION only to wrapper product types") {
+                let audioUnit = Target(
+                    name: "MyAudioUnit",
+                    type: .bundle,
+                    platform: .macOS
+                )
+                let tool = Target(
+                    name: "MyTool",
+                    type: .commandLineTool,
+                    platform: .macOS
+                )
+                let project = Project(
+                    name: "ProjectWrapperExt",
+                    targets: [audioUnit, tool],
+                    settings: Settings(buildSettings: ["WRAPPER_EXTENSION": "component"])
+                )
+
+                let pbxProj = try project.generatePbxProj()
+
+                let audioUnitProduct = try unwrap(pbxProj.targets(named: "MyAudioUnit").first?.product)
+                try expect(audioUnitProduct.path) == "MyAudioUnit.component"
+                try expect(audioUnitProduct.explicitFileType) == "wrapper.cfbundle"
+
+                let toolProduct = try unwrap(pbxProj.targets(named: "MyTool").first?.product)
+                try expect(toolProduct.path) == "MyTool"
             }
         }
     }

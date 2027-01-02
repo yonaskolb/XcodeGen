@@ -302,6 +302,92 @@ class SourceGeneratorTests: XCTestCase {
                 try expect(syncedFolder.explicitFolders) == ["Images", "MainSuite/FeatureATests", "MainSuite/FeatureBTests"]
             }
 
+            $0.it("keeps a synced folder under its fileGroups parent without listing its files twice") {
+                try createDirectories("""
+                Modules:
+                  - README.md
+                  - Example:
+                    - Sources:
+                      - main.swift
+                """)
+
+                let source = TargetSource(path: "Modules/Example/Sources", type: .syncedFolder)
+                let target = Target(name: "Example", type: .framework, platform: .iOS, sources: [source])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target], fileGroups: ["Modules"])
+
+                let pbxProj = try project.generatePbxProj()
+                let root = try pbxProj.getMainGroup()
+                let modules = try unwrap(root.children.first { $0.path == "Modules" } as? PBXGroup)
+                let example = try unwrap(modules.children.first { $0.path == "Example" } as? PBXGroup)
+                let folder = try unwrap(example.children.first as? PBXFileSystemSynchronizedRootGroup)
+
+                try expect(example.children.count) == 1
+                try expect(folder.path) == "Sources"
+                try expect(root.children.contains { $0 === folder }) == false
+                try expect(pbxProj.nativeTargets.first?.fileSystemSynchronizedGroups?.first === folder) == true
+                try expect(pbxProj.fileReferences.contains { $0.path == "main.swift" }) == false
+                try pbxProj.expectFile(paths: ["Modules", "README.md"], buildPhase: nil)
+                try expectSingleParents(pbxProj)
+            }
+
+            $0.it("nests an empty synced folder inferred from the default source type") {
+                try (directoryPath + "Modules/Sources").mkpath()
+                let target = Target(name: "Example", type: .framework, platform: .iOS, sources: ["Modules/Sources"])
+                let project = Project(
+                    basePath: directoryPath,
+                    name: "Test",
+                    targets: [target],
+                    options: SpecOptions(defaultSourceDirectoryType: .syncedFolder),
+                    fileGroups: ["Modules"]
+                )
+
+                let pbxProj = try project.generatePbxProj()
+                let modules = try unwrap(pbxProj.getMainGroup().children.first { $0.path == "Modules" } as? PBXGroup)
+                let folder = try unwrap(modules.children.first as? PBXFileSystemSynchronizedRootGroup)
+                try expect(folder.path) == "Sources"
+                try expect(pbxProj.fileSystemSynchronizedRootGroups.count) == 1
+                try expectSingleParents(pbxProj)
+            }
+
+            $0.it("respects a synced folder's custom group when walking fileGroups") {
+                try createDirectories("""
+                Modules:
+                  Example:
+                    Sources:
+                      - main.swift
+                """)
+
+                let source = TargetSource(path: "Modules/Example/Sources", group: "Library", type: .syncedFolder)
+                let target = Target(name: "Example", type: .framework, platform: .iOS, sources: [source])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target], fileGroups: ["Modules"])
+
+                let pbxProj = try project.generatePbxProj()
+                let library = try unwrap(pbxProj.getMainGroup().children.first { $0.name == "Library" } as? PBXGroup)
+                let folder = try unwrap(library.children.first as? PBXFileSystemSynchronizedRootGroup)
+                try expect(folder.path) == "Modules/Example/Sources"
+                try expect(pbxProj.groups.contains { $0.path == "Example" }) == false
+                try expectSingleParents(pbxProj)
+            }
+
+            $0.it("keeps the name of a synced folder listed directly in fileGroups") {
+                try createDirectories("""
+                Modules:
+                  Sources:
+                    - main.swift
+                """)
+
+                let source = TargetSource(path: "Modules/Sources", name: "Shared", type: .syncedFolder, createIntermediateGroups: true)
+                let target = Target(name: "Example", type: .framework, platform: .iOS, sources: [source])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target], fileGroups: ["Modules/Sources", "Modules/Sources/main.swift"])
+
+                let pbxProj = try project.generatePbxProj()
+                let folder = try unwrap(pbxProj.fileSystemSynchronizedRootGroups.first)
+                try expect(folder.name) == "Shared"
+                try expect(folder.path) == "Sources"
+                try expect(pbxProj.groups.contains { $0.path == "Modules/Sources" || $0.path == "Sources" }) == false
+                try expectSingleParents(pbxProj)
+            }
+
             $0.it("generates synced folder with createIntermediateGroups") {
                 let directories = """
                 Parent:
@@ -1157,6 +1243,22 @@ class SourceGeneratorTests: XCTestCase {
                 try expectSingleParents(pbxProj)
             }
 
+            $0.it("keeps root config files in the main group with intermediate groups enabled") {
+                _ = try createFile(at: "Debug.xcconfig", content: "")
+                let target = Target(name: "App", type: .application, platform: .iOS, configFiles: ["Debug": "Debug.xcconfig"])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target], options: .init(createIntermediateGroups: true))
+
+                for (output, path) in [(directoryPath, "Debug.xcconfig"), (directoryPath + "Build", "../Debug.xcconfig")] {
+                    let pbxProj = try PBXProjGenerator(project: project, projectDirectory: output).generate()
+                    let mainGroup = try pbxProj.getMainGroup()
+                    let config = try unwrap(pbxProj.nativeTargets.first?.buildConfigurationList?.buildConfigurations.first { $0.name == "Debug" })
+                    let reference = try unwrap(config.baseConfiguration)
+                    try expect(mainGroup.children.contains { $0 === reference }) == true
+                    try expect(reference.path) == path
+                    try expectSingleParents(pbxProj)
+                }
+            }
+
             $0.it("does not create duplicate group for configFiles inside synced folder") {
                 let directories = """
                 Sources:
@@ -1336,6 +1438,273 @@ class SourceGeneratorTests: XCTestCase {
                     let refs = getFileReferences(localizedResource)
                     try expect(refs.count) == 1
                     try expect(variableGroup.children.filter { $0 == refs.first }.count) == 1
+                }
+            }
+
+            $0.describe("localized files missing from the base localization") {
+                func localizations(_ target: String, in pbxProj: PBXProj) throws -> [String: [String]] {
+                    let pbxTarget = try unwrap(pbxProj.nativeTargets.first { $0.name == target })
+                    let resources = try unwrap(pbxTarget.buildPhases.first { $0.buildPhase == .resources })
+                    var paths: [String: [String]] = [:]
+                    for buildFile in resources.files ?? [] {
+                        let file = try unwrap(buildFile.file)
+                        let files = (file as? PBXVariantGroup)?.children ?? [file]
+                        paths[file is PBXVariantGroup ? file.nameOrPath : "loose", default: []] += files.compactMap { $0.path }.sorted()
+                    }
+                    return paths.mapValues { $0.sorted() }
+                }
+
+                func expectSingleParents(_ pbxProj: PBXProj) throws {
+                    let children = (pbxProj.groups + pbxProj.variantGroups).flatMap { $0.children }
+                    try expect(Set(children.map(ObjectIdentifier.init)).count) == children.count
+                    for variantGroup in pbxProj.variantGroups {
+                        try expect(children.contains { $0 === variantGroup }) == true
+                    }
+                }
+
+                $0.it("groups them by file name") {
+                    try createDirectories("""
+                    Sources:
+                        Base.lproj:
+                            - Main.storyboard
+                        en.lproj:
+                            - InfoPlist.strings
+                            - Localizable.strings
+                            - Localizable.stringsdict
+                            - Main.strings
+                        fr.lproj:
+                            - InfoPlist.strings
+                            - Localizable.strings
+                            - Localizable.stringsdict
+                            - Main.strings
+                            - OnlyFrench.strings
+                    """)
+                    let target = Target(name: "Test", type: .application, platform: .iOS, sources: ["Sources"])
+                    let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: [target]).generatePbxProj()
+
+                    try expect(localizations("Test", in: pbxProj)) == [
+                        "InfoPlist.strings": ["en.lproj/InfoPlist.strings", "fr.lproj/InfoPlist.strings"],
+                        "Localizable.strings": ["en.lproj/Localizable.strings", "fr.lproj/Localizable.strings"],
+                        "Localizable.stringsdict": ["en.lproj/Localizable.stringsdict", "fr.lproj/Localizable.stringsdict"],
+                        "Main.storyboard": ["Base.lproj/Main.storyboard", "en.lproj/Main.strings", "fr.lproj/Main.strings"],
+                        "OnlyFrench.strings": ["fr.lproj/OnlyFrench.strings"],
+                    ]
+                    let strings = try unwrap(pbxProj.variantGroups.first { $0.name == "Localizable.strings" })
+                    try expect(strings.children.map { $0.name }) == ["en", "fr"]
+                    try expectSingleParents(pbxProj)
+                }
+
+                $0.it("groups them when there is no base localization") {
+                    try createDirectories("""
+                    Sources:
+                        de.lproj:
+                            - Localizable.strings
+                        fr.lproj:
+                            - Localizable.strings
+                    """)
+                    let target = Target(name: "Test", type: .application, platform: .iOS, sources: ["Sources"])
+                    let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: [target]).generatePbxProj()
+
+                    try expect(localizations("Test", in: pbxProj)) == [
+                        "Localizable.strings": ["de.lproj/Localizable.strings", "fr.lproj/Localizable.strings"],
+                    ]
+                    try expectSingleParents(pbxProj)
+                }
+
+                $0.it("shares the group between targets with the same localizations") {
+                    try createDirectories("""
+                    Sources:
+                        Base.lproj:
+                            - Main.storyboard
+                        en.lproj:
+                            - Localizable.strings
+                        fr.lproj:
+                            - Localizable.strings
+                    """)
+                    let targets = ["A", "B"].map { Target(name: $0, type: .application, platform: .iOS, sources: ["Sources"]) }
+                    let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: targets).generatePbxProj()
+
+                    try expect(pbxProj.variantGroups.filter { $0.name == "Localizable.strings" }.count) == 1
+                    try expect(localizations("A", in: pbxProj)) == localizations("B", in: pbxProj)
+                    try expectSingleParents(pbxProj)
+                }
+
+                $0.it("keeps the localizations of each target") {
+                    try createDirectories("""
+                    Sources:
+                        Base.lproj:
+                            - Main.storyboard
+                        en.lproj:
+                            - Localizable.strings
+                        fr.lproj:
+                            - Localizable.strings
+                    """)
+                    let all = TargetSource(path: "Sources")
+                    let noFrench = TargetSource(path: "Sources", excludes: ["fr.lproj"])
+                    let en = "en.lproj/Localizable.strings"
+                    let fr = "fr.lproj/Localizable.strings"
+
+                    for (first, second) in [(all, noFrench), (noFrench, all)] {
+                        let targets = [("A", first), ("B", second)].map {
+                            Target(name: $0.0, type: .application, platform: .iOS, sources: [$0.1])
+                        }
+                        let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: targets).generatePbxProj()
+
+                        for (name, source) in [("A", first), ("B", second)] {
+                            let files = try localizations(name, in: pbxProj).values.flatMap { $0 }.filter { $0.hasSuffix(".strings") }
+                            try expect(files.sorted()) == (source.excludes.isEmpty ? [en, fr] : [en])
+                        }
+                        let frReference = try unwrap(pbxProj.fileReferences.first { $0.path == fr })
+                        try expect(frReference.name) == (first.excludes.isEmpty ? "fr" : "Localizable.strings")
+                        try expectSingleParents(pbxProj)
+                    }
+                }
+
+                $0.it("adds files once when sources overlap") {
+                    try createDirectories("""
+                    Sources:
+                        Base.lproj:
+                            - Main.storyboard
+                        en.lproj:
+                            - Localizable.strings
+                        fr.lproj:
+                            - Localizable.strings
+                    """)
+                    let all = TargetSource(path: "Sources")
+                    let enFile = TargetSource(path: "Sources/en.lproj/Localizable.strings")
+                    let onlyFr = TargetSource(path: "Sources", includes: ["fr.lproj/*"])
+                    let onlyEn = TargetSource(path: "Sources", includes: ["en.lproj/*"])
+                    let onlyStrings = TargetSource(path: "Sources", includes: ["**/*.strings"])
+
+                    for sources in [[all, enFile], [enFile, all], [all, onlyFr], [onlyFr, all], [all, onlyEn], [all, onlyStrings], [onlyStrings, all]] {
+                        let target = Target(name: "Test", type: .application, platform: .iOS, sources: sources)
+                        let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: [target]).generatePbxProj()
+                        let files = try localizations("Test", in: pbxProj).values.flatMap { $0 }.filter { $0.hasSuffix(".strings") }
+                        try expect(files.map { Path($0).lastComponent }) == ["Localizable.strings", "Localizable.strings"]
+                        try expectSingleParents(pbxProj)
+                    }
+                }
+
+                $0.it("reuses the group when another target has no base localization") {
+                    try createDirectories("""
+                    Sources:
+                        Base.lproj:
+                            - Main.storyboard
+                        en.lproj:
+                            - Localizable.strings
+                        fr.lproj:
+                            - Localizable.strings
+                    """)
+                    for excludes in [[[], ["**/*.storyboard"]], [["**/*.storyboard"], []]] {
+                        let targets = zip(["A", "B"], excludes).map {
+                            Target(name: $0, type: .application, platform: .iOS, sources: [TargetSource(path: "Sources", excludes: $1)])
+                        }
+                        let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: targets).generatePbxProj()
+                        for target in targets {
+                            try expect(localizations(target.name, in: pbxProj)["Localizable.strings"]) == ["en.lproj/Localizable.strings", "fr.lproj/Localizable.strings"]
+                        }
+                        try expect(pbxProj.variantGroups.filter { $0.name == "Localizable.strings" }.count) == 1
+                        try expectSingleParents(pbxProj)
+                    }
+                }
+
+                $0.it("keeps a separately listed file that is in the base localization") {
+                    try createDirectories("""
+                    Sources:
+                        Base.lproj:
+                            - Localizable.strings
+                        en.lproj:
+                            - Localizable.strings
+                    """)
+                    let target = Target(name: "Test", type: .application, platform: .iOS, sources: [
+                        TargetSource(path: "Sources"),
+                        TargetSource(path: "Sources/en.lproj/Localizable.strings", resourceTags: ["tag"]),
+                    ])
+                    let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: [target]).generatePbxProj()
+                    try expect(localizations("Test", in: pbxProj)["loose"]) == ["en.lproj/Localizable.strings"]
+                }
+
+                $0.it("groups localized folders that are also listed separately") {
+                    try createDirectories("""
+                    Sources:
+                        Base.lproj:
+                            - Main.storyboard
+                        en.lproj:
+                            - Help:
+                                - index.html
+                        fr.lproj:
+                            - Help:
+                                - index.html
+                    """)
+                    let target = Target(name: "Test", type: .application, platform: .iOS, sources: [
+                        TargetSource(path: "Sources/en.lproj/Help", type: .folder),
+                        TargetSource(path: "Sources"),
+                    ])
+                    let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: [target]).generatePbxProj()
+                    try expectSingleParents(pbxProj)
+                }
+
+                $0.it("doesn't group an Info.plist") {
+                    try createDirectories("""
+                    Sources:
+                        Base.lproj:
+                            - Main.storyboard
+                        de.lproj:
+                            - Info.plist
+                        en.lproj:
+                            - Info.plist
+                    """)
+                    let target = Target(
+                        name: "Test",
+                        type: .application,
+                        platform: .iOS,
+                        settings: ["INFOPLIST_FILE": "Sources/en.lproj/Info.plist"],
+                        sources: [TargetSource(path: "Sources", buildPhase: nil)]
+                    )
+                    let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: [target]).generatePbxProj()
+                    try expect(pbxProj.variantGroups.map { $0.name }) == ["Main.storyboard"]
+                    try expectSingleParents(pbxProj)
+                }
+
+                $0.it("keeps base localization groups when another target excludes the base localization") {
+                    try createDirectories("""
+                    Sources:
+                        Base.lproj:
+                            - Localizable.strings
+                        en.lproj:
+                            - Localizable.strings
+                        fr.lproj:
+                            - Localizable.strings
+                    """)
+                    let targets = [("A", []), ("B", ["Base.lproj"])].map {
+                        Target(name: $0.0, type: .application, platform: .iOS, sources: [TargetSource(path: "Sources", excludes: $0.1)])
+                    }
+                    let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: targets).generatePbxProj()
+                    let base = "Base.lproj/Localizable.strings"
+                    let en = "en.lproj/Localizable.strings"
+                    let fr = "fr.lproj/Localizable.strings"
+                    try expect(localizations("A", in: pbxProj)) == ["Localizable.strings": [base, en, fr]]
+                    try expect(localizations("B", in: pbxProj)) == ["loose": [en, fr]]
+                    try expectSingleParents(pbxProj)
+                }
+
+                $0.it("keeps groups with the same name and different localizations") {
+                    try createDirectories("""
+                    Sources:
+                        de.lproj:
+                            - Localizable.strings
+                        fr.lproj:
+                            - Localizable.strings
+                    """)
+                    let targets = [("A", "fr.lproj"), ("B", "de.lproj"), ("C", "fr.lproj")].map {
+                        Target(name: $0.0, type: .application, platform: .iOS, sources: [TargetSource(path: "Sources", excludes: [$0.1])])
+                    }
+                    let pbxProj = try Project(basePath: directoryPath, name: "Test", targets: targets).generatePbxProj()
+
+                    try expect(localizations("A", in: pbxProj)) == ["Localizable.strings": ["de.lproj/Localizable.strings"]]
+                    try expect(localizations("B", in: pbxProj)) == ["Localizable.strings": ["fr.lproj/Localizable.strings"]]
+                    try expect(localizations("C", in: pbxProj)) == localizations("A", in: pbxProj)
+                    try expectSingleParents(pbxProj)
                 }
             }
 
@@ -2712,6 +3081,37 @@ class SourceGeneratorTests: XCTestCase {
                     }
 
                     try expect(pbxProj.rootObject!.attributes["knownAssetTags"]?.arrayValue) == ["tag1", "tag2", "tag3"]
+                }
+
+                $0.it("adds resource tags from file types to known asset tags") {
+                    let directories = """
+                    A:
+                        - level.lvl
+                        - video.mp4
+                    """
+                    try createDirectories(directories)
+
+                    let target = Target(
+                        name: "Test",
+                        type: .application,
+                        platform: .iOS,
+                        sources: [
+                            TargetSource(path: "A/level.lvl"),
+                            TargetSource(path: "A/video.mp4", buildPhase: .resources, resourceTags: ["videos"]),
+                        ]
+                    )
+
+                    let project = Project(basePath: directoryPath, name: "Test", targets: [target], options: .init(fileTypes: [
+                        "lvl": FileType(buildPhase: .resources, resourceTags: ["levels"]),
+                        "unused": FileType(buildPhase: .resources, resourceTags: ["unused"]),
+                    ]))
+
+                    let pbxProj = try project.generatePbxProj()
+
+                    let fileReference = try unwrap(pbxProj.getFileReference(paths: ["A", "level.lvl"], names: ["A", "level.lvl"]))
+                    let buildFile = try unwrap(pbxProj.buildFiles.first(where: { $0.file === fileReference }))
+                    try expect(buildFile.settings?["ASSET_TAGS"]?.arrayValue) == ["levels"]
+                    try expect(pbxProj.rootObject?.attributes["knownAssetTags"]?.arrayValue) == ["levels", "videos"]
                 }
                 
                 $0.it("Detects all locales present in a String Catalog") {
