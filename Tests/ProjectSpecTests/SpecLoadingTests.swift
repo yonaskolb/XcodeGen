@@ -1274,6 +1274,7 @@ class SpecLoadingTests: XCTestCase {
                         "isShown": true,
                         "orderHint": 10
                     ],
+                    "preferredScreenCaptureFormat": "screenshots",
                 ]
 
                 let target = try Target(name: "test", jsonDictionary: targetDictionary)
@@ -1294,7 +1295,8 @@ class SpecLoadingTests: XCTestCase {
                     environmentVariables: [XCScheme.EnvironmentVariable(variable: "TEST_VAR", value: "TEST_VAL", enabled: true)],
                     preActions: [.init(name: "Do Thing", script: "dothing", settingsTarget: "test")],
                     postActions: [.init(name: "Run Script", script: "hello")],
-                    management: Scheme.Management(shared: false, orderHint: 10, isShown: true)
+                    management: Scheme.Management(shared: false, orderHint: 10, isShown: true),
+                    preferredScreenCaptureFormat: .screenshots
                 )
 
                 try expect(target.scheme) == scheme

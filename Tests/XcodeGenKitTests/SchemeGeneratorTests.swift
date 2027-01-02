@@ -369,6 +369,17 @@ class SchemeGeneratorTests: XCTestCase {
                 }
             }
 
+            $0.it("generates preferred screen capture format for target schemes") {
+                var target = app
+                target.scheme = TargetScheme(preferredScreenCaptureFormat: .screenshots)
+
+                let project = Project(name: "test", targets: [target, framework])
+                let xcodeProject = try project.generateXcodeProject()
+                let xcscheme = try unwrap(xcodeProject.sharedData?.schemes.first)
+
+                try expect(xcscheme.testAction?.preferredScreenCaptureFormat) == .screenshots
+            }
+
             $0.it("generates target schemes with code coverage options") {
                 var target = app
                 target.scheme = try TargetScheme(
