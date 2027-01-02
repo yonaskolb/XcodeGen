@@ -3,12 +3,12 @@ import ProjectSpec
 import XcodeProj
 import PathKit
 
-private func suitableConfig(for type: ConfigType, in project: Project) -> Config {
+private func suitableConfig(for type: ConfigType, in project: Project) -> Config? {
     if let defaultConfig = Config.defaultConfigs.first(where: { $0.type == type }),
         project.configs.contains(defaultConfig) {
         return defaultConfig
     }
-    return project.configs.first { $0.type == type }!
+    return project.configs.first { $0.type == type }
 }
 
 public class SchemeGenerator {
@@ -16,12 +16,14 @@ public class SchemeGenerator {
     let project: Project
     let pbxProj: PBXProj
 
-    var defaultDebugConfig: Config {
-        suitableConfig(for: .debug, in: project)
-    }
-
-    var defaultReleaseConfig: Config {
-        suitableConfig(for: .release, in: project)
+    private func resolveConfig(_ explicitConfig: String?, defaultType: ConfigType, for schemeName: String) throws -> String {
+        if let explicitConfig {
+            return explicitConfig
+        }
+        guard let config = suitableConfig(for: defaultType, in: project) else {
+            throw SchemeGenerationError.missingConfig(scheme: schemeName, configType: defaultType)
+        }
+        return config.name
     }
 
     public init(project: Project, pbxProj: PBXProj) {
@@ -56,8 +58,12 @@ public class SchemeGenerator {
                 if targetScheme.configVariants.isEmpty {
                     let schemeName = target.name
 
-                    let debugConfig = suitableConfig(for: .debug, in: project)
-                    let releaseConfig = suitableConfig(for: .release, in: project)
+                    guard let debugConfig = suitableConfig(for: .debug, in: project) else {
+                        throw SchemeGenerationError.missingConfig(scheme: schemeName, configType: .debug)
+                    }
+                    guard let releaseConfig = suitableConfig(for: .release, in: project) else {
+                        throw SchemeGenerationError.missingConfig(scheme: schemeName, configType: .release)
+                    }
 
                     let scheme = Scheme(
                         name: schemeName,
@@ -73,11 +79,12 @@ public class SchemeGenerator {
 
                         let schemeName = "\(target.name) \(configVariant)"
 
-                        let debugConfig = project.configs
-                            .first(including: configVariant, for: .debug)!
-
-                        let releaseConfig = project.configs
-                            .first(including: configVariant, for: .release)!
+                        guard let debugConfig = project.configs.first(including: configVariant, for: .debug) else {
+                            throw SchemeGenerationError.missingConfig(scheme: schemeName, configType: .debug)
+                        }
+                        guard let releaseConfig = project.configs.first(including: configVariant, for: .release) else {
+                            throw SchemeGenerationError.missingConfig(scheme: schemeName, configType: .release)
+                        }
 
                         let scheme = Scheme(
                             name: schemeName,
@@ -300,7 +307,7 @@ public class SchemeGenerator {
         )?.buildableReference ?? testMacroExpansionBuildableRef ?? buildableReference
 
         let testAction = XCScheme.TestAction(
-            buildConfiguration: scheme.test?.config ?? defaultDebugConfig.name,
+            buildConfiguration: try resolveConfig(scheme.test?.config, defaultType: .debug, for: scheme.name),
             macroExpansion: testMacroExpansion,
             testables: testables,
             testPlans: testPlans.isEmpty ? nil : testPlans,
@@ -353,7 +360,7 @@ public class SchemeGenerator {
 
         let launchAction = XCScheme.LaunchAction(
             runnable: shouldExecuteOnLaunch ? runnables.launch : nil,
-            buildConfiguration: scheme.run?.config ?? defaultDebugConfig.name,
+            buildConfiguration: try resolveConfig(scheme.run?.config, defaultType: .debug, for: scheme.name),
             preActions: scheme.run?.preActions.map(getExecutionAction) ?? [],
             postActions: scheme.run?.postActions.map(getExecutionAction) ?? [],
             macroExpansion: macroExpansion,
@@ -384,7 +391,7 @@ public class SchemeGenerator {
 
         let profileAction = XCScheme.ProfileAction(
             buildableProductRunnable: shouldExecuteOnLaunch ? runnables.profile : nil,
-            buildConfiguration: scheme.profile?.config ?? defaultReleaseConfig.name,
+            buildConfiguration: try resolveConfig(scheme.profile?.config, defaultType: .release, for: scheme.name),
             preActions: scheme.profile?.preActions.map(getExecutionAction) ?? [],
             postActions: scheme.profile?.postActions.map(getExecutionAction) ?? [],
             macroExpansion: shouldExecuteOnLaunch ? nil : buildableReference,
@@ -394,10 +401,12 @@ public class SchemeGenerator {
             environmentVariables: profileVariables
         )
 
-        let analyzeAction = XCScheme.AnalyzeAction(buildConfiguration: scheme.analyze?.config ?? defaultDebugConfig.name)
+        let analyzeAction = XCScheme.AnalyzeAction(
+            buildConfiguration: try resolveConfig(scheme.analyze?.config, defaultType: .debug, for: scheme.name)
+        )
 
         let archiveAction = XCScheme.ArchiveAction(
-            buildConfiguration: scheme.archive?.config ?? defaultReleaseConfig.name,
+            buildConfiguration: try resolveConfig(scheme.archive?.config, defaultType: .release, for: scheme.name),
             revealArchiveInOrganizer: scheme.archive?.revealArchiveInOrganizer ?? true,
             customArchiveName: scheme.archive?.customArchiveName,
             preActions: scheme.archive?.preActions.map(getExecutionAction) ?? [],
@@ -478,6 +487,7 @@ enum SchemeGenerationError: Error, CustomStringConvertible {
     case missingPackage(String)
     case missingProject(String)
     case missingBuildTargets(String)
+    case missingConfig(scheme: String, configType: ConfigType)
 
     var description: String {
         switch self {
@@ -489,6 +499,9 @@ enum SchemeGenerationError: Error, CustomStringConvertible {
             return "Unable to find at least one build target in scheme \"\(name)\""
         case .missingPackage(let package):
             return "Unable to find swift package named \"\(package)\" in project.yml"
+        case .missingConfig(let scheme, let configType):
+            let actions = configType == .debug ? "run, test, and analyze" : "profile and archive"
+            return "Scheme \"\(scheme)\" requires a config of type \(configType.rawValue), or an explicit config for every \(actions) action"
         }
     }
 }
