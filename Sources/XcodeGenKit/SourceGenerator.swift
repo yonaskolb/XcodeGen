@@ -125,6 +125,15 @@ class SourceGenerator {
             return nil
         }
     }
+
+    private func isDirectoryTreatedAsFile(path: Path) -> Bool {
+        guard path.isDirectory else { return false }
+        if let fileExtension = path.extension,
+           let customFileType = project.options.fileTypes[fileExtension] {
+            return customFileType.file
+        }
+        return Xcode.isDirectoryFileWrapper(path: path)
+    }
     
     private func makeDestinationFilters(for path: Path, with filters: [SupportedDestination]?, or inferDestinationFiltersByPath: Bool?) -> [String]? {
         if let filters = filters, !filters.isEmpty {
@@ -509,7 +518,7 @@ class SourceGenerator {
 
             for child in children where !FileType.isDefaultExcludedFile(child) {
                 if isIncludedPath(child, excludePaths: excludePaths, includePaths: includePaths) {
-                    if child.isDirectory && !Xcode.isDirectoryFileWrapper(path: child) {
+                    if child.isDirectory && !isDirectoryTreatedAsFile(path: child) {
                         findExceptions(in: child)
                     } else {
                         let buildPhase = getDefaultBuildPhase(for: child, targetType: targetType)
@@ -517,7 +526,7 @@ class SourceGenerator {
                             exceptions.insert(child)
                         }
                     }
-                } else if child.isDirectory && !Xcode.isDirectoryFileWrapper(path: child) {
+                } else if child.isDirectory && !isDirectoryTreatedAsFile(path: child) {
                     findExceptions(in: child)
                 } else {
                     exceptions.insert(child)
@@ -558,7 +567,7 @@ class SourceGenerator {
             for child in children where !child.lastComponent.hasPrefix(".") {
                 let isExplicitFolder = (try? child.relativePath(from: syncedPath).string).map(explicitFolders.contains) ?? false
 
-                if child.isDirectory && !Xcode.isDirectoryFileWrapper(path: child) && !isExplicitFolder {
+                if child.isDirectory && !isDirectoryTreatedAsFile(path: child) && !isExplicitFolder {
                     findFiles(in: child)
                 } else if let filters = makeDestinationFilters(for: child, with: targetSource.destinationFilters, or: targetSource.inferDestinationFiltersByPath),
                           let key = syncedFolderExceptionKey(for: child, in: syncedPath) {
@@ -676,22 +685,10 @@ class SourceGenerator {
         let stringCatalogChildren = children.filter { $0.extension == "xcstrings" }
 
         let directories = nonLocalizedChildren
-            .filter {
-                if let fileType = getFileType(path: $0) {
-                    return !fileType.file
-                } else {
-                    return $0.isDirectory && !Xcode.isDirectoryFileWrapper(path: $0)
-                }
-            }
+            .filter { $0.isDirectory && !isDirectoryTreatedAsFile(path: $0) }
 
         let filePaths = nonLocalizedChildren
-            .filter {
-                if let fileType = getFileType(path: $0) {
-                    return fileType.file
-                } else {
-                    return $0.isFile || $0.isDirectory && Xcode.isDirectoryFileWrapper(path: $0)
-                }
-            }
+            .filter { $0.isFile || isDirectoryTreatedAsFile(path: $0) }
 
         let localisedDirectories = children
             .filter { $0.extension == "lproj" }
@@ -1012,7 +1009,15 @@ class SourceGenerator {
         if let chosenType = targetSource.type {
             return chosenType
         } else {
-            if path.isFile || path.extension != nil {
+            if path.isDirectory {
+                if isDirectoryTreatedAsFile(path: path) {
+                    return .file
+                } else if let sourceType = project.options.defaultSourceDirectoryType {
+                    return sourceType
+                } else {
+                    return .group
+                }
+            } else if path.isFile || path.extension != nil {
                 return .file
             } else if let sourceType = project.options.defaultSourceDirectoryType {
                 return sourceType
