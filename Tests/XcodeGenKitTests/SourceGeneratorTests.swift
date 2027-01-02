@@ -1918,6 +1918,47 @@ class SourceGeneratorTests: XCTestCase {
                 try test(generateEmptyDirectories: true)
             }
 
+            $0.it("does not create groups for folders without files") {
+                let directories = """
+                Sources:
+                  Code:
+                    - a.swift
+                  Docs:
+                    Guides:
+                      - guide.md
+                """
+                try createDirectories(directories)
+                try (directoryPath + "Sources/Empty/Nested").mkpath()
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: [TargetSource(path: "Sources", excludes: ["**/*.md"])])
+
+                for createIntermediateGroups in [false, true] {
+                    let options = SpecOptions(createIntermediateGroups: createIntermediateGroups)
+                    let project = Project(basePath: directoryPath, name: "Test", targets: [target], options: options)
+                    let pbxProj = try project.generatePbxProj()
+                    try pbxProj.expectFile(paths: ["Sources", "Code", "a.swift"])
+                    try expect(pbxProj.groups.contains { $0.path == "Docs" || $0.path == "Empty" }) == false
+                }
+            }
+
+            $0.it("keeps the folder of a target if another target excludes its files") {
+                let directories = """
+                Sources:
+                  Code:
+                    - a.swift
+                  Docs:
+                    Guides:
+                      - guide.md
+                """
+                try createDirectories(directories)
+
+                let app = Target(name: "App", type: .application, platform: .iOS, sources: [TargetSource(path: "Sources", excludes: ["**/*.md"])])
+                let docs = Target(name: "Docs", type: .bundle, platform: .iOS, sources: ["Sources/Docs"])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [app, docs])
+                let pbxProj = try project.generatePbxProj()
+                try pbxProj.expectFile(paths: ["Sources/Docs", "Guides", "guide.md"], names: ["Docs", "Guides", "guide.md"])
+            }
+
             $0.it("excludes certain ignored files") {
                 let directories = """
                 Sources:
