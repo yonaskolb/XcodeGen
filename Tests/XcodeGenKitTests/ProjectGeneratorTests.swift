@@ -4121,6 +4121,35 @@ class ProjectGeneratorTests: XCTestCase {
                     // then
                     try expectCopyPhase(in: pbxProject, withFilePaths: ["System/Library/Frameworks/sdkA.framework"], toSubFolder: .plugins, dstPath: "test")
                 }
+
+                $0.it("links static library .a sdk dependency as-is") {
+                    let target = Target(
+                        name: "App",
+                        type: .application,
+                        platform: .iOS,
+                        dependencies: [
+                            Dependency(type: .sdk(root: nil), reference: "libfoo.a"),
+                            Dependency(type: .sdk(root: "DEVELOPER_DIR"), reference: "libbar.a"),
+                        ]
+                    )
+                    let project = Project(name: "test", targets: [target])
+                    let pbxProject = try project.generatePbxProj()
+
+                    let fooRef = try unwrap(pbxProject.fileReferences.first { $0.path == "libfoo.a" })
+                    try expect(fooRef.name) == "libfoo.a"
+                    try expect(fooRef.lastKnownFileType) == "archive.ar"
+                    try expect(fooRef.sourceTree) == .sdkRoot
+
+                    let barRef = try unwrap(pbxProject.fileReferences.first { $0.path == "libbar.a" })
+                    try expect(barRef.name) == "libbar.a"
+                    try expect(barRef.lastKnownFileType) == "archive.ar"
+                    try expect(barRef.sourceTree) == .custom("DEVELOPER_DIR")
+
+                    let nativeTarget = try unwrap(pbxProject.nativeTargets.first { $0.name == "App" })
+                    let frameworksPhase = try unwrap(pbxProject.frameworksBuildPhases.first { nativeTarget.buildPhases.contains($0) })
+                    let linkedPaths = Set((frameworksPhase.files ?? []).compactMap { $0.file?.path })
+                    try expect(linkedPaths) == Set(["libfoo.a", "libbar.a"])
+                }
             }
             
             $0.context("with package dependencies") {

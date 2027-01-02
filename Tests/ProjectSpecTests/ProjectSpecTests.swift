@@ -425,6 +425,27 @@ class ProjectSpecTests: XCTestCase {
                 ]
 
                 try expectValidationError(project, .invalidSDKDependency(target: "target1", dependency: "invalidDependency"))
+                try expect(SpecValidationError.ValidationError.invalidSDKDependency(target: "target1", dependency: "invalidDependency").description) == "Target \"target1\" has invalid sdk dependency: \"invalidDependency\". It must be a full path or have the following extensions: .framework, .dylib, .tbd, .a"
+            }
+
+            $0.it("validates sdk dependencies with supported extensions") {
+                var project = baseProject
+                project.targets = [
+                    Target(
+                        name: "target1",
+                        type: .application,
+                        platform: .iOS,
+                        dependencies: [
+                            Dependency(type: .sdk(root: nil), reference: "Foundation.framework"),
+                            Dependency(type: .sdk(root: nil), reference: "libc++.tbd"),
+                            Dependency(type: .sdk(root: nil), reference: "libz.dylib"),
+                            Dependency(type: .sdk(root: nil), reference: "libfoo.a"),
+                            Dependency(type: .sdk(root: "DEVELOPER_DIR"), reference: "libbar.a"),
+                        ]
+                    ),
+                ]
+
+                try project.validate()
             }
 
             $0.it("fails with invalid scheme") {
