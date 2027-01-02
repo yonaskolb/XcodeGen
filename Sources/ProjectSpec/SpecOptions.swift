@@ -11,6 +11,7 @@ public struct SpecOptions: Equatable {
     public static let findCarthageFrameworksDefault = false
     public static let useBaseInternationalizationDefault = true
     public static let schemePathPrefixDefault = "../../"
+    public static let disableInfoPlistSearchingDefault = false
 
     public var minimumXcodeGenVersion: Version?
     public var carthageBuildPath: String?
@@ -40,6 +41,7 @@ public struct SpecOptions: Equatable {
     public var useBaseInternationalization: Bool
     public var schemePathPrefix: String
     public var defaultSourceDirectoryType: SourceType?
+    public var disableInfoPlistSearching: Bool
 
     public enum ValidationType: String {
         case missingConfigs
@@ -106,7 +108,8 @@ public struct SpecOptions: Equatable {
         postGenCommand: String? = nil,
         useBaseInternationalization: Bool = useBaseInternationalizationDefault,
         schemePathPrefix: String = schemePathPrefixDefault,
-        defaultSourceDirectoryType: SourceType? = nil
+        defaultSourceDirectoryType: SourceType? = nil,
+        disableInfoPlistSearching: Bool = disableInfoPlistSearchingDefault
     ) {
         self.minimumXcodeGenVersion = minimumXcodeGenVersion
         self.carthageBuildPath = carthageBuildPath
@@ -136,6 +139,7 @@ public struct SpecOptions: Equatable {
         self.useBaseInternationalization = useBaseInternationalization
         self.schemePathPrefix = schemePathPrefix
         self.defaultSourceDirectoryType = defaultSourceDirectoryType
+        self.disableInfoPlistSearching = disableInfoPlistSearching
     }
 }
 
@@ -172,6 +176,7 @@ extension SpecOptions: JSONObjectConvertible {
         useBaseInternationalization = jsonDictionary.json(atKeyPath: "useBaseInternationalization") ?? SpecOptions.useBaseInternationalizationDefault
         schemePathPrefix = jsonDictionary.json(atKeyPath: "schemePathPrefix") ?? SpecOptions.schemePathPrefixDefault
         defaultSourceDirectoryType = jsonDictionary.json(atKeyPath: "defaultSourceDirectoryType")
+        disableInfoPlistSearching = jsonDictionary.json(atKeyPath: "disableInfoPlistSearching") ?? SpecOptions.disableInfoPlistSearchingDefault
         if jsonDictionary["fileTypes"] != nil {
             fileTypes = try jsonDictionary.json(atKeyPath: "fileTypes")
         } else {
@@ -224,6 +229,9 @@ extension SpecOptions: JSONEncodable {
         }
         if schemePathPrefix != SpecOptions.schemePathPrefixDefault {
             dict["schemePathPrefix"] = schemePathPrefix
+        }
+        if disableInfoPlistSearching != SpecOptions.disableInfoPlistSearchingDefault {
+            dict["disableInfoPlistSearching"] = disableInfoPlistSearching
         }
 
         return dict

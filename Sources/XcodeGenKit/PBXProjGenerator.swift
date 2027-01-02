@@ -1582,7 +1582,7 @@ public class PBXProjGenerator {
     }
     
     func getInfoPlists(for target: Target) -> [Config: String] {
-        var searchForDefaultInfoPlist: Bool = true
+        var searchForDefaultInfoPlist: Bool = !project.options.disableInfoPlistSearching
         var defaultInfoPlist: String?
 
         let values: [(Config, String)] = project.configs.compactMap { config in

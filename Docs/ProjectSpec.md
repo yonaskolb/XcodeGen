@@ -176,6 +176,7 @@ Note that target names can also be changed by adding a `name` property to a targ
   - `group` (default)
   - `folder`
   - `syncedFolder`: Can be used starting from **projectFormat** `xcode16_0`
+- [ ] **disableInfoPlistSearching**: **Bool** - If this is `true`, XcodeGen will not automatically search target sources for `Info.plist` files when `INFOPLIST_FILE` and `info` are not specified. Defaults to `false`.
 
 ```yaml
 options:
