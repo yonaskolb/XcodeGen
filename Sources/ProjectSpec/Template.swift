@@ -57,14 +57,14 @@ private func resolveTemplates(jsonDictionary: JSONDictionary, templateStructure:
             var mergedDictionary: JSONDictionary = [:]
             for template in templates {
                 if let templateDictionary = templatesDictionary[template] {
-                    mergedDictionary = templateDictionary.merged(onto: mergedDictionary)
+                    mergedDictionary = removeEmptyTemplateAttributes(from: templateDictionary).merged(onto: mergedDictionary)
                 }
             }
-            reference = reference.merged(onto: mergedDictionary)
+            reference = removeEmptyTemplateAttributes(from: reference).merged(onto: mergedDictionary)
             reference = reference.expand(variables: [templateStructure.nameToReplace: referenceName])
 
-            if let templateAttributes = reference["templateAttributes"] as? [String: String] {
-                reference = reference.expand(variables: templateAttributes)
+            if let templateAttributes = reference["templateAttributes"] as? JSONDictionary {
+                reference = reference.expand(variables: templateAttributes.compactMapValues(parseTemplateAttribute))
             }
         }
         baseDictionary[referenceName] = reference
@@ -73,4 +73,27 @@ private func resolveTemplates(jsonDictionary: JSONDictionary, templateStructure:
     var jsonDictionary = jsonDictionary
     jsonDictionary[templateStructure.baseKey] = baseDictionary
     return jsonDictionary
+}
+
+/// An empty `templateAttributes:` is parsed as an empty string. Merging it would replace the attributes of the templates.
+private func removeEmptyTemplateAttributes(from jsonDictionary: JSONDictionary) -> JSONDictionary {
+    guard let templateAttributes = jsonDictionary["templateAttributes"], !(templateAttributes is JSONDictionary) else {
+        return jsonDictionary
+    }
+    var jsonDictionary = jsonDictionary
+    jsonDictionary["templateAttributes"] = nil
+    return jsonDictionary
+}
+
+/// Unquoted numbers and booleans are converted to strings in the same way as build settings.
+private func parseTemplateAttribute(_ value: Any) -> String? {
+    if let string = value as? String {
+        return string
+    } else if let bool = parseBool(value) {
+        return bool ? "YES" : "NO"
+    } else if value is [Any] || value is JSONDictionary {
+        return nil
+    } else {
+        return String(describing: value)
+    }
 }
