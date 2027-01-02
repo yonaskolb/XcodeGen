@@ -319,7 +319,8 @@ extension Project {
                     switch path.extension {
                     case "framework"?,
                             "tbd"?,
-                            "dylib"?:
+                            "dylib"?,
+                            "a"?:
                         break
                     default:
                         errors.append(.invalidSDKDependency(target: target.name, dependency: dependency.reference))
