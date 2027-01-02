@@ -388,6 +388,27 @@ class SourceGeneratorTests: XCTestCase {
                 try expectSingleParents(pbxProj)
             }
 
+            $0.it("detects known regions inside synced folders") {
+                try createDirectories("""
+                Modules:
+                  Sources:
+                    en.lproj:
+                      - Localizable.strings
+                    Nested:
+                      de.lproj:
+                        - Localizable.strings
+                """)
+
+                let source = TargetSource(path: "Modules/Sources", type: .syncedFolder)
+                let target = Target(name: "Example", type: .framework, platform: .iOS, sources: [source])
+
+                for fileGroups in [[], ["Modules"]] {
+                    let project = Project(basePath: directoryPath, name: "Test", targets: [target], fileGroups: fileGroups)
+                    let pbxProj = try project.generatePbxProj()
+                    try expect(pbxProj.rootObject?.knownRegions) == ["Base", "de", "en"]
+                }
+            }
+
             $0.it("generates synced folder with createIntermediateGroups") {
                 let directories = """
                 Parent:

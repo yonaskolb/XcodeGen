@@ -493,6 +493,21 @@ class SourceGenerator {
         getFileReference(path: path, inPath: inPath, name: path.parent().lastComponentWithoutExtension)
     }
 
+    /// Detects the regions localized inside a synced folder, as its files aren't walked when generating groups.
+    private func addKnownRegions(inSyncedFolder path: Path) {
+        guard let children = try? path.children() else { return }
+
+        for child in children {
+            if child.extension == "lproj" {
+                knownRegions.insert(child.lastComponentWithoutExtension)
+            } else if child.extension == "xcstrings" {
+                knownRegions.formUnion(StringCatalog(from: child)?.includedLocales ?? [])
+            } else if child.isDirectory && !Xcode.isDirectoryFileWrapper(path: child) {
+                addKnownRegions(inSyncedFolder: child)
+            }
+        }
+    }
+
     /// Returns the expanded set of excluded paths for a target source by resolving its exclude glob patterns.
     func expandedExcludes(for targetSource: TargetSource) -> Set<Path> {
         getSourceMatches(targetSource: targetSource, patterns: targetSource.excludes)
@@ -973,6 +988,7 @@ class SourceGenerator {
                 )
                 addObject(syncedRootGroup)
                 syncedGroupsByPath[relativePath.string] = syncedRootGroup
+                addKnownRegions(inSyncedFolder: path)
             }
             sourceReference = syncedRootGroup
 
