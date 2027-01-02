@@ -841,8 +841,9 @@ class SourceGenerator {
             }
         }
 
-        // A custom group may have moved all the children out of this file group.
-        if targetType == .none, !isBaseGroup, groupChildren.isEmpty, !project.options.generateEmptyDirectories {
+        // The callers skip folders without any files, and a custom group may have moved all the children out of a file group.
+        // A group created here would have no parent, and its reference would change on every generation.
+        if !isBaseGroup, groupChildren.isEmpty, !project.options.generateEmptyDirectories {
             return ([], [])
         }
 
