@@ -3,6 +3,7 @@ import Foundation
 public enum SpecParsingError: Error, CustomStringConvertible {
     case unknownTargetType(String)
     case missingTargetType(String)
+    case missingTargetPlistPath(target: String, key: String)
     case unknownTargetPlatform(String)
     case invalidDependency([String: Any])
     case unknownPackageRequirement([String: Any])
@@ -24,6 +25,8 @@ public enum SpecParsingError: Error, CustomStringConvertible {
             return "Unknown Target type: \(type)"
         case let .missingTargetType(target):
             return "Missing Target type: \(target) needs a type, or a legacy toolPath to be a legacy target"
+        case let .missingTargetPlistPath(target, key):
+            return "Missing Target \(key) path: \(target) has \"\(key)\" without a \"path\""
         case let .unknownTargetPlatform(platform):
             return "Unknown Target platform: \(platform)"
         case let .invalidDependency(dependency):

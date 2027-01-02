@@ -609,6 +609,14 @@ class SpecLoadingTests: XCTestCase {
                 try expectTargetError(target, .missingTargetType("test"))
             }
 
+            $0.it("fails with a missing info or entitlements path") {
+                for key in ["info", "entitlements"] {
+                    var target = validTarget
+                    target[key] = ["properties": ["key": "value"]]
+                    try expectTargetError(target, .missingTargetPlistPath(target: "test", key: key))
+                }
+            }
+
             $0.it("parses legacy targets with an empty product type") {
                 var target = validTarget
                 target["type"] = ""
