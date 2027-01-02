@@ -27,6 +27,10 @@
 - Fix the `WRAPPER_EXTENSION` build setting not being used in the target's product filename, for example `MyPlugin.driver` instead of `MyPlugin.bundle` #1716 @bengidev
 - Fix `resourceTags` from `options.fileTypes` missing from the project's `knownAssetTags` #1704 @Shubzd
 - Fix `xcodegen dump` leaving out some dependency, source, scheme and group ordering options in its parsed formats #1695 @imeerkhurram
+- Fix xcconfig files next to the project spec being left out of the project navigator and changing ids on every generation when using `createIntermediateGroups` #1688 @oh-meh
+- Fix build settings changing between generations when several `configs` keys match the same config and set the same setting. The longest matching key now wins #1694 @SolRaze
+- Fix synced folders inside `fileGroups` being added a second time as a normal group. They now show once, under their parent group #1703 @chendashiFFF
+- Fix all `templateAttributes` being ignored when one of them isn't a string, such as an unquoted number or boolean, or when a target or template has an empty `templateAttributes` #1705 @Shubzd
 
 ## 2.49.1
 
