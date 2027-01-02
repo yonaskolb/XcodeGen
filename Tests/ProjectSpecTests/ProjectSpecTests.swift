@@ -1201,7 +1201,8 @@ class ProjectSpecTests: XCTestCase {
                                                         groupOrdering: [GroupOrdering(pattern: "^App$", order: ["Sources", "Resources"])],
                                                         generateEmptyDirectories: true,
                                                         findCarthageFrameworks: false,
-                                                        defaultSourceDirectoryType: .syncedFolder),
+                                                        defaultSourceDirectoryType: .syncedFolder,
+                                                        disableInfoPlistSearching: true),
                                    fileGroups: ["foo", "bar"],
                                    configFiles: ["configFiles": "bar"],
                                    attributes: ["attributes": "bar"])

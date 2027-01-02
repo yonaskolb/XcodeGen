@@ -2461,6 +2461,91 @@ class SourceGeneratorTests: XCTestCase {
                 try pbxProj.expectFile(paths: ["D", "Info-Production.plist"], buildPhase: .resources)
             }
 
+            $0.it("disables searching sources for Info.plist when disableInfoPlistSearching is true") {
+                try createDirectories("""
+                  A:
+                    - Info.plist
+                    - App.swift
+                  B:
+                    - Info.plist
+                    - App.swift
+                  C:
+                    - Custom-Info.plist
+                    - App.swift
+                  D:
+                    - Info.plist
+                    - App.swift
+                """)
+
+                let targetA = Target(name: "A", type: .application, platform: .iOS, sources: ["A"])
+                let targetB = Target(
+                    name: "B",
+                    type: .application,
+                    platform: .iOS,
+                    settings: Settings(buildSettings: ["INFOPLIST_FILE": "B/Info.plist"]),
+                    sources: ["B"]
+                )
+                let targetC = Target(
+                    name: "C",
+                    type: .application,
+                    platform: .iOS,
+                    sources: ["C"],
+                    info: Plist(path: "C/Custom-Info.plist")
+                )
+                let targetD = Target(
+                    name: "D",
+                    type: .application,
+                    platform: .iOS,
+                    sources: [TargetSource(path: "D", type: .syncedFolder)]
+                )
+
+                let project = Project(
+                    basePath: directoryPath.absolute(),
+                    name: "Test",
+                    targets: [targetA, targetB, targetC, targetD],
+                    options: SpecOptions(disableInfoPlistSearching: true)
+                )
+                let pbxProj = try project.generatePbxProj()
+
+                let pbxTargetA = try unwrap(pbxProj.nativeTargets.first { $0.name == "A" })
+                for config in pbxTargetA.buildConfigurationList?.buildConfigurations ?? [] {
+                    try expect(config.buildSettings["INFOPLIST_FILE"]).to.beNil()
+                }
+                try pbxProj.expectFile(paths: ["A", "Info.plist"], buildPhase: .resources)
+
+                let pbxTargetB = try unwrap(pbxProj.nativeTargets.first { $0.name == "B" })
+                for config in pbxTargetB.buildConfigurationList?.buildConfigurations ?? [] {
+                    try expect(config.buildSettings["INFOPLIST_FILE"]?.stringValue) == "B/Info.plist"
+                }
+                try pbxProj.expectFile(paths: ["B", "Info.plist"], buildPhase: BuildPhaseSpec.none)
+
+                let pbxTargetC = try unwrap(pbxProj.nativeTargets.first { $0.name == "C" })
+                for config in pbxTargetC.buildConfigurationList?.buildConfigurations ?? [] {
+                    try expect(config.buildSettings["INFOPLIST_FILE"]?.stringValue) == "C/Custom-Info.plist"
+                }
+                try pbxProj.expectFile(paths: ["C", "Custom-Info.plist"], buildPhase: BuildPhaseSpec.none)
+
+                let pbxTargetD = try unwrap(pbxProj.nativeTargets.first { $0.name == "D" })
+                for config in pbxTargetD.buildConfigurationList?.buildConfigurations ?? [] {
+                    try expect(config.buildSettings["INFOPLIST_FILE"]).to.beNil()
+                }
+                let syncedFolderD = try unwrap(pbxProj.fileSystemSynchronizedRootGroups.first { $0.path == "D" })
+                try expect(syncedFolderD.exceptions?.isEmpty ?? true) == true
+
+                // With default options (disableInfoPlistSearching: false), Info.plist is still discovered
+                let defaultProject = Project(
+                    basePath: directoryPath.absolute(),
+                    name: "Test",
+                    targets: [targetA]
+                )
+                let defaultPbxProj = try defaultProject.generatePbxProj()
+                let defaultTargetA = try unwrap(defaultPbxProj.nativeTargets.first { $0.name == "A" })
+                for config in defaultTargetA.buildConfigurationList?.buildConfigurations ?? [] {
+                    try expect(config.buildSettings["INFOPLIST_FILE"]?.stringValue) == "A/Info.plist"
+                }
+                try defaultPbxProj.expectFile(paths: ["A", "Info.plist"], buildPhase: BuildPhaseSpec.none)
+            }
+
             $0.it("sets file type properties") {
                 let directories = """
                   A:

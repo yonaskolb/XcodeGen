@@ -1863,7 +1863,8 @@ class SpecLoadingTests: XCTestCase {
                     findCarthageFrameworks: true,
                     preGenCommand: "swiftgen",
                     postGenCommand: "pod install",
-                    schemePathPrefix: "../"
+                    schemePathPrefix: "../",
+                    disableInfoPlistSearching: true
                 )
                 let expected = Project(name: "test", options: options)
                 let dictionary: [String: Any] = ["options": [
@@ -1885,6 +1886,7 @@ class SpecLoadingTests: XCTestCase {
                         "compilerFlags": ["c1", "c2"],
                         ]],
                     "schemePathPrefix": "../",
+                    "disableInfoPlistSearching": true,
                 ]]
                 let parsedSpec = try getProjectSpec(dictionary)
                 try expect(parsedSpec) == expected
