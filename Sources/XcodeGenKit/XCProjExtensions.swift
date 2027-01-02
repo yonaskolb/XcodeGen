@@ -83,8 +83,28 @@ extension Xcode {
         }
     }
 
+    private static let directoryFileWrapperExtensions: Set<String> = [
+        "instrdst",
+        "instrpkg",
+        "mlmodelc",
+        "mlpackage",
+        "momd",
+        "playground",
+        "rcproject",
+        "rkassets",
+        "uicatalog",
+        "xcarchive",
+        "xcloc",
+        "xcplaygroundpage",
+        "xcresult",
+    ]
+
     public static func isDirectoryFileWrapper(path: Path) -> Bool {
-        guard path.isDirectory else { return false }
-        return fileType(path: path) != nil
+        guard path.isDirectory, let fileExtension = path.extension else { return false }
+        if directoryFileWrapperExtensions.contains(fileExtension) {
+            return true
+        }
+        guard let fileType = fileType(path: path) else { return false }
+        return fileType.hasPrefix("wrapper.") || fileType.hasPrefix("folder.")
     }
 }

@@ -227,20 +227,20 @@ class SourceGeneratorTests: XCTestCase {
                 }
             }
 
-            $0.it("doesn't treat configFiles in folders with an extension as synced when the type is implicit") {
+            $0.it("doesn't treat configFiles in directory file wrappers as synced when the type is implicit") {
                 let directories = """
-                Shared.d:
+                Shared.bundle:
                   - Debug.xcconfig
                 """
                 try createDirectories(directories)
 
-                // defaultSourceDirectoryType is syncedFolder, but a source path with an extension resolves to a file, not a synced folder
+                // defaultSourceDirectoryType is syncedFolder, but a directory file wrapper resolves to a file, not a synced folder
                 let target = Target(
                     name: "App",
                     type: .application,
                     platform: .iOS,
-                    configFiles: ["Debug": "Shared.d/Debug.xcconfig"],
-                    sources: [TargetSource(path: "Shared.d")]
+                    configFiles: ["Debug": "Shared.bundle/Debug.xcconfig"],
+                    sources: [TargetSource(path: "Shared.bundle")]
                 )
                 let project = Project(
                     basePath: directoryPath,
@@ -259,13 +259,13 @@ class SourceGeneratorTests: XCTestCase {
                     pbxProj.groups.contains { $0.children.contains(ref) }
                 }) == true
 
-                // with an explicit syncedFolder type, a folder with an extension is synced and the config is anchored to it
+                // with an explicit syncedFolder type, a directory file wrapper is synced and the config is anchored to it
                 let syncedTarget = Target(
                     name: "App",
                     type: .application,
                     platform: .iOS,
-                    configFiles: ["Debug": "Shared.d/Debug.xcconfig"],
-                    sources: [TargetSource(path: "Shared.d", type: .syncedFolder)]
+                    configFiles: ["Debug": "Shared.bundle/Debug.xcconfig"],
+                    sources: [TargetSource(path: "Shared.bundle", type: .syncedFolder)]
                 )
                 let syncedPbxProj = try Project(basePath: directoryPath, name: "Test", targets: [syncedTarget]).generatePbxProj()
                 let syncedFolder = try unwrap(syncedPbxProj.fileSystemSynchronizedRootGroups.first)
@@ -2506,6 +2506,177 @@ class SourceGeneratorTests: XCTestCase {
                     try expect(settings["ATTRIBUTES"]?.arrayValue) == ["a1", "a2"]
                     try expect(settings["COMPILER_FLAGS"]?.stringValue) == "-c1 -c2"
                 }
+            }
+
+            $0.it("treats subdirectories containing dots as groups when not directory file wrappers") {
+                let directories = """
+                  Sources:
+                    a.b.c:
+                      - file.swift
+                    Docs.md:
+                      - Guide.swift
+                    Section.1:
+                      - Helper.swift
+                    My.swift:
+                      - Impl.swift
+                    MyApp.Core:
+                      - Core.swift
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: ["Sources"])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target])
+
+                let pbxProj = try project.generatePbxProj()
+                for (folder, file) in [
+                    ("a.b.c", "file.swift"),
+                    ("Docs.md", "Guide.swift"),
+                    ("Section.1", "Helper.swift"),
+                    ("My.swift", "Impl.swift"),
+                    ("MyApp.Core", "Core.swift"),
+                ] {
+                    try pbxProj.expectFileMissing(paths: ["Sources", folder])
+                    try pbxProj.expectFile(paths: ["Sources", folder, file], buildPhase: .sources)
+                }
+            }
+
+            $0.it("treats top-level source directories containing dots as groups and preserves directory file wrappers") {
+                let directories = """
+                  a.b.c:
+                    - App.swift
+                  MyApp.Core:
+                    - Core.swift
+                  Docs.md:
+                    - Guide.swift
+                  Standalone:
+                    Assets.xcassets:
+                      - Contents.json
+                    Model.mlpackage:
+                      - Manifest.json
+                    Compiled.mlmodelc:
+                      - metadata.json
+                """
+                try createDirectories(directories)
+
+                let target = Target(
+                    name: "Test",
+                    type: .application,
+                    platform: .iOS,
+                    sources: [
+                        "a.b.c",
+                        "MyApp.Core",
+                        "Docs.md",
+                        "Standalone/Assets.xcassets",
+                        "Standalone/Model.mlpackage",
+                        "Standalone/Compiled.mlmodelc",
+                    ]
+                )
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target])
+
+                let pbxProj = try project.generatePbxProj()
+                for (folder, file) in [
+                    ("a.b.c", "App.swift"),
+                    ("MyApp.Core", "Core.swift"),
+                    ("Docs.md", "Guide.swift"),
+                ] {
+                    try pbxProj.expectFileMissing(paths: [folder])
+                    try pbxProj.expectFile(paths: [folder, file], buildPhase: .sources)
+                }
+
+                try pbxProj.expectFile(paths: ["Standalone", "Assets.xcassets"], buildPhase: .resources)
+                try pbxProj.expectFileMissing(paths: ["Standalone", "Assets.xcassets", "Contents.json"])
+                try pbxProj.expectFile(paths: ["Standalone", "Model.mlpackage"], buildPhase: .sources)
+                try pbxProj.expectFileMissing(paths: ["Standalone", "Model.mlpackage", "Manifest.json"])
+                try pbxProj.expectFile(paths: ["Standalone", "Compiled.mlmodelc"], buildPhase: .resources)
+                try pbxProj.expectFileMissing(paths: ["Standalone", "Compiled.mlmodelc", "metadata.json"])
+            }
+
+            $0.it("preserves directory file wrappers and respects custom fileTypes overrides") {
+                let directories = """
+                  Sources:
+                    Assets.xcassets:
+                      - Contents.json
+                    Settings.bundle:
+                      - Root.plist
+                    Docs.docc:
+                      - Doc.md
+                    Demo.playground:
+                      - Contents.swift
+                    Model.mlpackage:
+                      - Manifest.json
+                    Compiled.mlmodelc:
+                      - metadata.json
+                    Scene.rcproject:
+                      - Project.json
+                    Sprites.atlas:
+                      - img.png
+                    Custom.customdir:
+                      - data.txt
+                    GroupBundle.bundle:
+                      - file.swift
+                """
+                try createDirectories(directories)
+
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: ["Sources"])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target])
+                let pbxProj = try project.generatePbxProj()
+
+                for (wrapper, child, phase) in [
+                    ("Assets.xcassets", "Contents.json", BuildPhaseSpec.resources),
+                    ("Settings.bundle", "Root.plist", BuildPhaseSpec.resources),
+                    ("Docs.docc", "Doc.md", BuildPhaseSpec.sources),
+                    ("Demo.playground", "Contents.swift", BuildPhaseSpec.resources),
+                    ("Model.mlpackage", "Manifest.json", BuildPhaseSpec.sources),
+                    ("Compiled.mlmodelc", "metadata.json", BuildPhaseSpec.resources),
+                    ("Scene.rcproject", "Project.json", BuildPhaseSpec.sources),
+                    ("Sprites.atlas", "img.png", BuildPhaseSpec.resources),
+                ] {
+                    try pbxProj.expectFile(paths: ["Sources", wrapper], buildPhase: phase)
+                    try pbxProj.expectFileMissing(paths: ["Sources", wrapper, child])
+                }
+
+                let overrideProject = Project(
+                    basePath: directoryPath,
+                    name: "Test",
+                    targets: [target],
+                    options: .init(fileTypes: [
+                        "bundle": FileType(file: false),
+                        "customdir": FileType(buildPhase: .resources),
+                    ])
+                )
+                let overridePbxProj = try overrideProject.generatePbxProj()
+                try overridePbxProj.expectFileMissing(paths: ["Sources", "GroupBundle.bundle"])
+                try overridePbxProj.expectFile(paths: ["Sources", "GroupBundle.bundle", "file.swift"], buildPhase: .sources)
+                try overridePbxProj.expectFile(paths: ["Sources", "Custom.customdir"], buildPhase: .resources)
+                try overridePbxProj.expectFileMissing(paths: ["Sources", "Custom.customdir", "data.txt"])
+            }
+
+            $0.it("traverses dotted subdirectories in synced folders") {
+                let directories = """
+                  Sources:
+                    a.b.c:
+                      - Excluded.swift
+                      - Included.swift
+                    Docs.md:
+                      - Excluded.swift
+                    Assets.xcassets:
+                      - Contents.json
+                """
+                try createDirectories(directories)
+
+                let source = TargetSource(
+                    path: "Sources",
+                    excludes: ["a.b.c/Excluded.swift", "Docs.md/Excluded.swift"],
+                    type: .syncedFolder
+                )
+                let target = Target(name: "Test", type: .application, platform: .iOS, sources: [source])
+                let project = Project(basePath: directoryPath, name: "Test", targets: [target])
+                let generator = SourceGenerator(project: project, pbxProj: PBXProj(), projectDirectory: directoryPath)
+                let syncedPath = directoryPath + "Sources"
+                let exceptions = generator.syncedFolderExceptions(for: source, at: syncedPath, targetType: .application)
+                let relativeExceptions = Set(exceptions.compactMap { try? $0.relativePath(from: syncedPath).string })
+
+                try expect(relativeExceptions) == Set(["a.b.c/Excluded.swift", "Docs.md/Excluded.swift"])
             }
 
             $0.it("duplicate TargetSource is included once in sources build phase") {
