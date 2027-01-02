@@ -35,6 +35,7 @@ public struct SpecValidationError: Error, CustomStringConvertible {
         case invalidFileGroup(String)
         case invalidConfigFileConfig(String)
         case missingConfigForTargetScheme(target: String, configType: ConfigType)
+        case missingConfigForScheme(scheme: String, configType: ConfigType)
         case missingDefaultConfig(configName: String)
         case invalidPerConfigSettings
         case invalidProjectReference(scheme: String, reference: String)
@@ -99,6 +100,9 @@ public struct SpecValidationError: Error, CustomStringConvertible {
                 return "Package reference \(name) must be specified as package dependency, not target"
             case let .missingConfigForTargetScheme(target, configType):
                 return "Target \(target.quoted) is missing a config of type \(configType.rawValue) to generate its scheme"
+            case let .missingConfigForScheme(scheme, configType):
+                let actions = configType == .debug ? "run, test, and analyze" : "profile and archive"
+                return "Scheme \(scheme.quoted) requires a config of type \(configType.rawValue), or an explicit config for every \(actions) action"
             case let .missingDefaultConfig(name):
                 return "Default configuration \(name) doesn't exist"
             case .invalidPerConfigSettings:

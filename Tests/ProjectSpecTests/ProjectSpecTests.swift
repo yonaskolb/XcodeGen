@@ -444,6 +444,74 @@ class ProjectSpecTests: XCTestCase {
                 try expectValidationError(project, .invalidProjectReference(scheme: "scheme1", reference: "SubProject"))
             }
 
+            $0.it("fails when scheme is missing a config of required type") {
+                let target = Target(name: "MyApp", type: .application, platform: .iOS)
+
+                var debugOnlyProject = baseProject
+                debugOnlyProject.configs = [Config(name: "Staging", type: .debug)]
+                debugOnlyProject.targets = [target]
+                debugOnlyProject.schemes = [Scheme(
+                    name: "MyAppStaging",
+                    build: .init(targets: [.init(target: "MyApp")]),
+                    run: .init(config: "Staging")
+                )]
+                try expectValidationError(debugOnlyProject, .missingConfigForScheme(scheme: "MyAppStaging", configType: .release))
+                try expectNoValidationError(debugOnlyProject, .missingConfigForScheme(scheme: "MyAppStaging", configType: .debug))
+
+                var releaseOnlyProject = baseProject
+                releaseOnlyProject.configs = [Config(name: "Prod", type: .release)]
+                releaseOnlyProject.targets = [target]
+                releaseOnlyProject.schemes = [Scheme(
+                    name: "MyAppProd",
+                    build: .init(targets: [.init(target: "MyApp")]),
+                    archive: .init(config: "Prod")
+                )]
+                try expectValidationError(releaseOnlyProject, .missingConfigForScheme(scheme: "MyAppProd", configType: .debug))
+                try expectNoValidationError(releaseOnlyProject, .missingConfigForScheme(scheme: "MyAppProd", configType: .release))
+
+                var untypedProject = baseProject
+                untypedProject.configs = [Config(name: "Custom", type: nil)]
+                untypedProject.targets = [target]
+                untypedProject.schemes = [Scheme(
+                    name: "MyAppCustom",
+                    build: .init(targets: [.init(target: "MyApp")])
+                )]
+                try expectValidationError(untypedProject, .missingConfigForScheme(scheme: "MyAppCustom", configType: .debug))
+                try expectValidationError(untypedProject, .missingConfigForScheme(scheme: "MyAppCustom", configType: .release))
+            }
+
+            $0.it("allows scheme with explicit configs on all actions when project lacks a config type") {
+                let target = Target(name: "MyApp", type: .application, platform: .iOS)
+
+                var debugOnlyProject = baseProject
+                debugOnlyProject.configs = [Config(name: "Staging", type: .debug)]
+                debugOnlyProject.targets = [target]
+                debugOnlyProject.schemes = [Scheme(
+                    name: "MyAppStaging",
+                    build: .init(targets: [.init(target: "MyApp")]),
+                    run: .init(config: "Staging"),
+                    test: .init(config: "Staging"),
+                    profile: .init(config: "Staging"),
+                    analyze: .init(config: "Staging"),
+                    archive: .init(config: "Staging")
+                )]
+                try debugOnlyProject.validate()
+
+                var untypedProject = baseProject
+                untypedProject.configs = [Config(name: "Custom", type: nil)]
+                untypedProject.targets = [target]
+                untypedProject.schemes = [Scheme(
+                    name: "MyAppCustom",
+                    build: .init(targets: [.init(target: "MyApp")]),
+                    run: .init(config: "Custom"),
+                    test: .init(config: "Custom"),
+                    profile: .init(config: "Custom"),
+                    analyze: .init(config: "Custom"),
+                    archive: .init(config: "Custom")
+                )]
+                try untypedProject.validate()
+            }
+
             $0.it("fails with invalid project reference in scheme") {
                 var project = baseProject
                 project.schemes = [Scheme(
@@ -606,6 +674,7 @@ class ProjectSpecTests: XCTestCase {
 
             $0.it("allows custom scheme for aggregated target") {
                 var project = baseProject
+                project.configs = Config.defaultConfigs
                 let buildScript = BuildScript(script: .path(#file), name: "buildScript1")
                 let aggregatedTarget = AggregateTarget(
                     name: "target1",

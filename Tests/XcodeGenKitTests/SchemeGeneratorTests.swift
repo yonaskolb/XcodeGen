@@ -633,6 +633,65 @@ class SchemeGeneratorTests: XCTestCase {
                 try expect(xcscheme.testAction?.macroExpansion?.buildableName) == "MockApp.app"
             }
 
+            $0.it("generates scheme with explicit action configs when project only has one config type") {
+                let scheme = Scheme(
+                    name: "MyAppStaging",
+                    build: Scheme.Build(targets: [Scheme.BuildTarget(target: .local(framework.name))]),
+                    run: Scheme.Run(config: "Staging"),
+                    test: Scheme.Test(config: "Staging"),
+                    profile: Scheme.Profile(config: "Staging"),
+                    analyze: Scheme.Analyze(config: "Staging"),
+                    archive: Scheme.Archive(config: "Staging")
+                )
+                let project = Project(
+                    name: "test",
+                    configs: [Config(name: "Staging", type: .debug)],
+                    targets: [framework],
+                    schemes: [scheme]
+                )
+                let xcodeProject = try project.generateXcodeProject()
+                let xcscheme = try unwrap(xcodeProject.sharedData?.schemes.first)
+                try expect(xcscheme.launchAction?.buildConfiguration) == "Staging"
+                try expect(xcscheme.testAction?.buildConfiguration) == "Staging"
+                try expect(xcscheme.profileAction?.buildConfiguration) == "Staging"
+                try expect(xcscheme.analyzeAction?.buildConfiguration) == "Staging"
+                try expect(xcscheme.archiveAction?.buildConfiguration) == "Staging"
+            }
+
+            $0.it("throws error instead of crashing when scheme is missing a default config type") {
+                let scheme = Scheme(
+                    name: "MyAppStaging",
+                    build: Scheme.Build(targets: [Scheme.BuildTarget(target: .local(framework.name))]),
+                    run: Scheme.Run(config: "Staging")
+                )
+                let project = Project(
+                    name: "test",
+                    configs: [Config(name: "Staging", type: .debug)],
+                    targets: [framework],
+                    schemes: [scheme]
+                )
+                do {
+                    _ = try ProjectGenerator(project: project).generateXcodeProject(userName: "someUser")
+                    throw failure("Expected generateXcodeProject to throw missingConfig error")
+                } catch {
+                    try expect(String(describing: error)) == "Scheme \"MyAppStaging\" requires a config of type release, or an explicit config for every profile and archive action"
+                }
+
+                var targetWithScheme = framework
+                targetWithScheme.scheme = TargetScheme()
+                let targetSchemeProject = Project(
+                    name: "test",
+                    configs: [Config(name: "Staging", type: .debug)],
+                    targets: [targetWithScheme]
+                )
+                do {
+                    _ = try ProjectGenerator(project: targetSchemeProject).generateXcodeProject(userName: "someUser")
+                    throw failure("Expected generateXcodeProject to throw missingConfig error for target scheme")
+                } catch {
+                    try expect(String(describing: error)) == "Scheme \"MyFramework\" requires a config of type release, or an explicit config for every profile and archive action"
+                }
+            }
+
             $0.it("generates a target scheme with a test target from another project") {
                 let directory = try Path.uniqueTemporary()
                 defer { try? directory.delete() }

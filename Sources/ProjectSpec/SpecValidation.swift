@@ -282,6 +282,15 @@ extension Project {
             if let action = scheme.archive, let config = action.config, getConfig(config) == nil {
                 errors.append(.invalidSchemeConfig(scheme: scheme.name, config: config))
             }
+
+            let needsDebugConfig = scheme.run?.config == nil || scheme.test?.config == nil || scheme.analyze?.config == nil
+            if needsDebugConfig && !configs.contains(where: { $0.type == .debug }) {
+                errors.append(.missingConfigForScheme(scheme: scheme.name, configType: .debug))
+            }
+            let needsReleaseConfig = scheme.profile?.config == nil || scheme.archive?.config == nil
+            if needsReleaseConfig && !configs.contains(where: { $0.type == .release }) {
+                errors.append(.missingConfigForScheme(scheme: scheme.name, configType: .release))
+            }
         }
 
         if !errors.isEmpty {
