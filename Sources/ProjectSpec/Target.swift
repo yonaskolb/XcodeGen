@@ -397,12 +397,8 @@ extension Target: NamedJSONDictionaryConvertible {
             self.buildToolPlugins = try jsonDictionary.json(atKeyPath: "buildToolPlugins", invalidItemBehaviour: .fail)
         }
         
-        if jsonDictionary["info"] != nil {
-            info = try jsonDictionary.json(atKeyPath: "info") as Plist
-        }
-        if jsonDictionary["entitlements"] != nil {
-            entitlements = try jsonDictionary.json(atKeyPath: "entitlements") as Plist
-        }
+        info = try Target.parsePlist("info", target: resolvedName, jsonDictionary: jsonDictionary)
+        entitlements = try Target.parsePlist("entitlements", target: resolvedName, jsonDictionary: jsonDictionary)
 
         transitivelyLinkDependencies = jsonDictionary.json(atKeyPath: "transitivelyLinkDependencies")
         directlyEmbedCarthageDependencies = jsonDictionary.json(atKeyPath: "directlyEmbedCarthageDependencies")
@@ -421,6 +417,15 @@ extension Target: NamedJSONDictionaryConvertible {
         attributes = jsonDictionary.json(atKeyPath: "attributes") ?? [:]
         onlyCopyFilesOnInstall = jsonDictionary.json(atKeyPath: "onlyCopyFilesOnInstall") ?? false
         putResourcesBeforeSourcesBuildPhase = jsonDictionary.json(atKeyPath: "putResourcesBeforeSourcesBuildPhase") ?? false
+    }
+
+    private static func parsePlist(_ key: String, target: String, jsonDictionary: JSONDictionary) throws -> Plist? {
+        guard jsonDictionary[key] != nil else { return nil }
+        do {
+            return try jsonDictionary.json(atKeyPath: .key(key)) as Plist
+        } catch let error as JSONUtilities.DecodingError where error.reason == .keyNotFound && error.keyPath == "path" {
+            throw SpecParsingError.missingTargetPlistPath(target: target, key: key)
+        }
     }
 }
 
