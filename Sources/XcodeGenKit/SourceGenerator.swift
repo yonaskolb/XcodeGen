@@ -20,6 +20,19 @@ class SourceGenerator {
     private var variantGroupsByPath: [Path: PBXVariantGroup] = [:]
     private var variantGroupsWithoutBaseLocalisation: Set<ObjectIdentifier> = []
     private var syncedGroupsByPath: [String: PBXFileSystemSynchronizedRootGroup] = [:]
+    // File groups are generated before the target sources populate syncedGroupsByPath.
+    private lazy var syncedFolderSources: [Path: TargetSource] = {
+        var sources: [Path: TargetSource] = [:]
+        for target in project.targets {
+            for source in target.sources {
+                let path = (project.basePath + source.path).normalize()
+                if sources[path] == nil, resolvedTargetSourceType(for: source, at: path) == .syncedFolder {
+                    sources[path] = source
+                }
+            }
+        }
+        return sources
+    }()
     // Each file element has a single navigator parent, independent of target membership.
     private var parentGroupByElement: [ObjectIdentifier: PBXGroup] = [:]
 
@@ -96,7 +109,13 @@ class SourceGenerator {
 
     // get groups without build files. Use for Project.fileGroups
     func getFileGroups(path: String) throws {
-        _ = try getSourceFiles(targetType: .none, targetSource: TargetSource(path: path), buildPhases: [:])
+        let groupPath = (project.basePath + path).normalize()
+        guard syncedFolderSources[groupPath] == nil, !isInsideSyncedFolder(path: groupPath) else { return }
+
+        // Walk the parent as a group even when the default directory type is syncedFolder.
+        let containsSyncedFolder = syncedFolderSources.keys.contains { $0.string.hasPrefix(groupPath.string + "/") }
+        let source = TargetSource(path: path, type: containsSyncedFolder ? .group : nil)
+        _ = try getSourceFiles(targetType: .none, targetSource: source, buildPhases: [:])
     }
 
     func getFileType(path: Path) -> FileType? {
@@ -305,16 +324,9 @@ class SourceGenerator {
     }
 
     /// Whether the given path falls inside a target source configured as a synced folder.
-    /// Checks the project spec directly because configFiles are resolved before target sources
-    /// populate `syncedGroupsByPath`.
     func isInsideSyncedFolder(path: Path) -> Bool {
-        let relativePath = (try? path.relativePath(from: project.basePath)) ?? path
-        return project.targets.contains { target in
-            target.sources.contains { source in
-                resolvedTargetSourceType(for: source, at: project.basePath + source.path) == .syncedFolder
-                    && relativePath.string.hasPrefix(source.path + "/")
-            }
-        }
+        let normalizedPath = path.normalize().string
+        return syncedFolderSources.keys.contains { normalizedPath.hasPrefix($0.string + "/") }
     }
 
     /// returns a default build phase for a given path. This is based off the filename
@@ -415,7 +427,8 @@ class SourceGenerator {
         for element in elements where rootGroups.contains(element) {
             rootGroups.remove(element)
             // Top-level group paths are relative to the project; nested group paths are relative to their parent.
-            guard element is PBXGroup, element.sourceTree == .group, let elementPath = element.path else { continue }
+            guard element is PBXGroup || element is PBXFileSystemSynchronizedRootGroup,
+                  element.sourceTree == .group, let elementPath = element.path else { continue }
             let relativePath = Path(elementPath).lastComponent
             element.path = relativePath
             if element.name == relativePath {
@@ -618,10 +631,14 @@ class SourceGenerator {
 
 
     /// Gets all the children paths that aren't excluded
-    private func getSourceChildren(targetSource: TargetSource, dirPath: Path, excludePaths: Set<Path>, includePaths: SortedArray<Path>?) throws -> [Path] {
+    private func getSourceChildren(isFileGroup: Bool, dirPath: Path, excludePaths: Set<Path>, includePaths: SortedArray<Path>?) throws -> [Path] {
         try dirPath.children()
             .filter {
                 if $0.isDirectory {
+                    if isFileGroup, let source = syncedFolderSources[$0.normalize()] {
+                        // Keep empty synced folders, but let the target place those with a custom parent.
+                        return (source.group ?? "").isEmpty
+                    }
                     let children = try $0.children()
 
                     if children.isEmpty {
@@ -652,7 +669,7 @@ class SourceGenerator {
         buildPhases: [Path: BuildPhaseSpec]
     ) throws -> (sourceFiles: [SourceFile], groups: [PBXGroup]) {
 
-        let children = try getSourceChildren(targetSource: targetSource, dirPath: path, excludePaths: excludePaths, includePaths: includePaths)
+        let children = try getSourceChildren(isFileGroup: targetType == .none, dirPath: path, excludePaths: excludePaths, includePaths: includePaths)
 
         let createIntermediateGroups = targetSource.createIntermediateGroups ?? project.options.createIntermediateGroups
         let nonLocalizedChildren = children.filter { $0.extension != "lproj" }
@@ -686,6 +703,14 @@ class SourceGenerator {
         var groups: [PBXGroup] = []
 
         for path in directories {
+            if targetType == .none, let source = syncedFolderSources[path.normalize()] {
+                // Reuse the target's synced folder instead of enumerating its files into a PBXGroup.
+                let folder = TargetSource(path: source.path, name: source.name, type: .syncedFolder, createIntermediateGroups: false)
+                let files = try getSourceFiles(targetType: targetType, targetSource: folder, buildPhases: buildPhases)
+                groupChildren += files.map(\.fileReference)
+                allSourceFiles += files
+                continue
+            }
 
             let subGroups = try getGroupSources(
                 targetType: targetType,
@@ -814,6 +839,11 @@ class SourceGenerator {
                                                              buildPhases: buildPhases))
                 }
             }
+        }
+
+        // A custom group may have moved all the children out of this file group.
+        if targetType == .none, !isBaseGroup, groupChildren.isEmpty, !project.options.generateEmptyDirectories {
+            return ([], [])
         }
 
         let group = getGroup(
@@ -946,7 +976,7 @@ class SourceGenerator {
             }
             sourceReference = syncedRootGroup
 
-            if !(createIntermediateGroups || hasCustomParent) || path.parent() == project.basePath {
+            if syncedRootGroup.parent == nil, (!createIntermediateGroups && !hasCustomParent) || path.parent() == project.basePath {
                 rootGroups.insert(syncedRootGroup)
             }
 
@@ -968,7 +998,7 @@ class SourceGenerator {
         } else if createIntermediateGroups {
             createIntermediaGroups(for: sourceReference, at: sourcePath)
             if type != .folder {
-                try makePathRelative(for: sourceReference, at: sourcePath)
+                try makePathRelative(for: sourceReference, at: sourcePath, name: type == .syncedFolder ? targetSource.name : nil)
             }
         }
 
