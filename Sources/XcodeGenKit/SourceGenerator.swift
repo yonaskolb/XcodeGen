@@ -78,7 +78,7 @@ class SourceGenerator {
         let absolutePath = project.basePath + path.normalize()
 
         // Get the local package's relative path from the project root
-        let fileReferencePath = try? absolutePath.relativePath(from: basePath).string
+        let fileReferencePath = project.resolvePath(path.string, relativeTo: projectDirectory)
 
         let fileReference = addObject(
             PBXFileReference(

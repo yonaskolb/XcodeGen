@@ -2505,6 +2505,86 @@ class ProjectGeneratorTests: XCTestCase {
                         try expect(plist) == "TestProject/App_iOS/Info.plist"
                     }
                 }
+
+                $0.it("generates local swift packages relative to projectDirectory when spec is in a subfolder") {
+                    let repoRoot = fixturePath
+                    let specDirectory = repoRoot + "ConfigFolder"
+                    let destinationPath = repoRoot
+                    let packageTarget = TestableTargetReference(name: "TestPackageInFolderTests", location: .package("TestPackageInFolder"))
+                    let app = Target(
+                        name: "App",
+                        type: .application,
+                        platform: .iOS,
+                        scheme: TargetScheme(
+                            testTargets: [Scheme.Test.TestTarget(targetReference: packageTarget)],
+                            gatherCoverageData: true,
+                            coverageTargets: [packageTarget]
+                        )
+                    )
+                    let project = Project(
+                        basePath: specDirectory,
+                        name: "test",
+                        targets: [app],
+                        packages: [
+                            "TestPackage": .local(path: "../TestPackage", group: nil, excludeFromProject: false),
+                            "TestPackageInFolder": .local(path: "../PackagesFolder/TestPackageInFolder", group: nil, excludeFromProject: false),
+                        ]
+                    )
+                    let generatedProject = try ProjectGenerator(project: project).generateXcodeProject(in: destinationPath, userName: "someUser")
+                    let localPackagePaths = Set(generatedProject.pbxproj.projects.first?.localPackages.map(\.relativePath) ?? [])
+                    try expect(localPackagePaths) == ["TestPackage", "PackagesFolder/TestPackageInFolder"]
+
+                    let testPackageRef = try unwrap(generatedProject.pbxproj.fileReferences.first(where: { $0.name == "TestPackage" }))
+                    try expect(testPackageRef.sourceTree) == .sourceRoot
+                    try expect(testPackageRef.path) == "TestPackage"
+
+                    let nestedPackageRef = try unwrap(generatedProject.pbxproj.fileReferences.first(where: { $0.name == "TestPackageInFolder" }))
+                    try expect(nestedPackageRef.sourceTree) == .sourceRoot
+                    try expect(nestedPackageRef.path) == "PackagesFolder/TestPackageInFolder"
+
+                    let xcscheme = try unwrap(generatedProject.sharedData?.schemes.first)
+                    try expect(xcscheme.testAction?.testables.first?.buildableReference.referencedContainer) == "container:PackagesFolder/TestPackageInFolder"
+                    try expect(xcscheme.testAction?.codeCoverageTargets.first?.referencedContainer) == "container:PackagesFolder/TestPackageInFolder"
+                }
+
+                $0.it("generates local swift packages relative to projectDirectory when project is in a subfolder") {
+                    let specDirectory = fixturePath
+                    let destinationPath = fixturePath + "Build"
+                    let project = Project(
+                        basePath: specDirectory,
+                        name: "test",
+                        targets: [],
+                        packages: [
+                            "TestPackageInFolder": .local(path: "PackagesFolder/TestPackageInFolder", group: nil, excludeFromProject: false),
+                        ]
+                    )
+                    let generatedProject = try ProjectGenerator(project: project).generateXcodeProject(in: destinationPath, userName: "someUser")
+                    let localPackage = try unwrap(generatedProject.pbxproj.projects.first?.localPackages.first)
+                    try expect(localPackage.relativePath) == "../PackagesFolder/TestPackageInFolder"
+
+                    let nestedPackageRef = try unwrap(generatedProject.pbxproj.fileReferences.first(where: { $0.name == "TestPackageInFolder" }))
+                    try expect(nestedPackageRef.sourceTree) == .sourceRoot
+                    try expect(nestedPackageRef.path) == "../PackagesFolder/TestPackageInFolder"
+                }
+
+                $0.it("uses dot relative path when local swift package resolves to projectDirectory") {
+                    let specDirectory = fixturePath + "ConfigFolder"
+                    let destinationPath = fixturePath
+                    let project = Project(
+                        basePath: specDirectory,
+                        name: "test",
+                        targets: [],
+                        packages: [
+                            "RootPackage": .local(path: "..", group: nil, excludeFromProject: false),
+                        ]
+                    )
+                    let generatedProject = try ProjectGenerator(project: project).generateXcodeProject(in: destinationPath, userName: "someUser")
+                    let localPackage = try unwrap(generatedProject.pbxproj.projects.first?.localPackages.first)
+                    try expect(localPackage.relativePath) == "."
+
+                    let packageRef = try unwrap(generatedProject.pbxproj.fileReferences.first(where: { $0.path == "." }))
+                    try expect(packageRef.sourceTree) == .sourceRoot
+                }
             }
 
             describe("Carthage dependencies") {

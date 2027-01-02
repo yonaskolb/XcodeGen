@@ -24,7 +24,7 @@ public class ProjectGenerator {
         let workspace = try generateWorkspace()
 
         // generate Schemes
-        let schemeGenerator = SchemeGenerator(project: project, pbxProj: pbxProj)
+        let schemeGenerator = SchemeGenerator(project: project, pbxProj: pbxProj, projectDirectory: projectDirectory)
         let (sharedSchemes, userSchemes, schemeManagement) = try schemeGenerator.generateSchemes()
 
         // generate Breakpoints
@@ -53,5 +53,25 @@ public class ProjectGenerator {
         let dataElement = XCWorkspaceDataElement.file(selfReference)
         let workspaceData = XCWorkspaceData(children: [dataElement])
         return XCWorkspace(data: workspaceData)
+    }
+}
+
+extension Project {
+    /// Resolves a spec-relative path (relative to `basePath`) so that it is relative to
+    /// `projectDirectory` (the directory containing the generated `.xcodeproj`).
+    func resolvePath(_ path: String, relativeTo projectDirectory: Path?) -> String {
+        guard let projectDirectory else {
+            return path
+        }
+        let resolvedBase = basePath.absolute()
+        let resolvedProjectDirectory = projectDirectory.absolute()
+        guard resolvedProjectDirectory != resolvedBase else {
+            return path
+        }
+        let absolutePath = resolvedBase + Path(path).normalize()
+        guard let relativePath = try? absolutePath.relativePath(from: resolvedProjectDirectory).string else {
+            return path
+        }
+        return relativePath.isEmpty ? "." : relativePath
     }
 }
