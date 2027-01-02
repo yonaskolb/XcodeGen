@@ -525,7 +525,8 @@ extension Scheme {
                 environmentVariables: targetScheme.environmentVariables,
                 testPlans: targetScheme.testPlans,
                 language: targetScheme.language,
-                region: targetScheme.region
+                region: targetScheme.region,
+                preferredScreenCaptureFormat: targetScheme.preferredScreenCaptureFormat
             ),
             profile: .init(
                 config: releaseConfig,

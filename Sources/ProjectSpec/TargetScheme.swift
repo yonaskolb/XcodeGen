@@ -9,6 +9,7 @@ public struct TargetScheme: Equatable {
     public static let disableThreadPerformanceCheckerDefault = false
     public static let buildImplicitDependenciesDefault = true
     public static let buildArchitecturesDefault = Scheme.Build.buildArchitecturesDefault
+    public static let preferredScreenCaptureFormatDefault = Scheme.Test.preferredScreenCaptureFormatDefault
 
     public var testTargets: [Scheme.Test.TestTarget]
     public var configVariants: [String]
@@ -28,6 +29,7 @@ public struct TargetScheme: Equatable {
     public var postActions: [Scheme.ExecutionAction]
     public var management: Scheme.Management?
     public var testPlans: [TestPlan]
+    public var preferredScreenCaptureFormat: XCScheme.TestAction.ScreenCaptureFormat
 
     public init(
         testTargets: [Scheme.Test.TestTarget] = [],
@@ -47,7 +49,8 @@ public struct TargetScheme: Equatable {
         environmentVariables: [XCScheme.EnvironmentVariable] = [],
         preActions: [Scheme.ExecutionAction] = [],
         postActions: [Scheme.ExecutionAction] = [],
-        management: Scheme.Management? = nil
+        management: Scheme.Management? = nil,
+        preferredScreenCaptureFormat: XCScheme.TestAction.ScreenCaptureFormat = preferredScreenCaptureFormatDefault
     ) {
         self.testTargets = testTargets
         self.testPlans = testPlans
@@ -68,6 +71,7 @@ public struct TargetScheme: Equatable {
         self.postActions = postActions
         self.postActions = postActions
         self.management = management
+        self.preferredScreenCaptureFormat = preferredScreenCaptureFormat
     }
 }
 
@@ -127,6 +131,7 @@ extension TargetScheme: JSONObjectConvertible {
         preActions = jsonDictionary.json(atKeyPath: "preActions") ?? []
         postActions = jsonDictionary.json(atKeyPath: "postActions") ?? []
         management = jsonDictionary.json(atKeyPath: "management")
+        preferredScreenCaptureFormat = jsonDictionary.json(atKeyPath: "preferredScreenCaptureFormat") ?? TargetScheme.preferredScreenCaptureFormatDefault
     }
 }
 
@@ -181,6 +186,10 @@ extension TargetScheme: JSONEncodable {
 
         if let management = management {
             dict["management"] = management.toJSONValue()
+        }
+
+        if preferredScreenCaptureFormat != TargetScheme.preferredScreenCaptureFormatDefault {
+            dict["preferredScreenCaptureFormat"] = preferredScreenCaptureFormat.toJSONValue()
         }
 
         return dict
