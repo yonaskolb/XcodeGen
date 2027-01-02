@@ -15,6 +15,7 @@ public class SchemeGenerator {
 
     let project: Project
     let pbxProj: PBXProj
+    let projectDirectory: Path?
 
     var defaultDebugConfig: Config {
         suitableConfig(for: .debug, in: project)
@@ -24,9 +25,10 @@ public class SchemeGenerator {
         suitableConfig(for: .release, in: project)
     }
 
-    public init(project: Project, pbxProj: PBXProj) {
+    public init(project: Project, pbxProj: PBXProj, projectDirectory: Path? = nil) {
         self.project = project
         self.pbxProj = pbxProj
+        self.projectDirectory = projectDirectory
     }
 
     private var projects: [ProjectReference: PBXProj] = [:]
@@ -176,8 +178,9 @@ public class SchemeGenerator {
                       case let .local(path, _, _, _) = package else {
                     throw SchemeGenerationError.missingPackage(packageName)
                 }
+                let packagePath = project.resolvePath(path, relativeTo: projectDirectory)
                 return XCScheme.BuildableReference(
-                    referencedContainer: "container:\(path)",
+                    referencedContainer: "container:\(packagePath)",
                     blueprintIdentifier: target.name,
                     buildableName: target.name,
                     blueprintName: target.name

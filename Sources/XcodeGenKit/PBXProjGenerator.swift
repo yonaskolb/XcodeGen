@@ -169,7 +169,8 @@ public class PBXProjGenerator {
                 packageReferences[name] = packageReference
                 addObject(packageReference)
             case let .local(path, group, excludeFromProject, traits):
-                let packageReference = XCLocalSwiftPackageReference(relativePath: path, traits: traits)
+                let relativePath = project.resolvePath(path, relativeTo: projectDirectory)
+                let packageReference = XCLocalSwiftPackageReference(relativePath: relativePath, traits: traits)
                 localPackageReferences[name] = packageReference
 
                 if !excludeFromProject {
