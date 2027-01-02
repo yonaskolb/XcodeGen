@@ -451,6 +451,26 @@ class ProjectGeneratorTests: XCTestCase {
                 }
             }
 
+            $0.it("applies exact config settings over a key that differs only by case") {
+                let project = Project(
+                    name: "test",
+                    configs: [
+                        Config(name: "Release", type: .release),
+                        Config(name: "Staging Release", type: .release),
+                    ],
+                    settings: Settings(configSettings: [
+                        "release": ["SETTING": "partial"],
+                        "Release": ["SETTING": "exact"],
+                    ])
+                )
+
+                var buildSettings = project.getProjectBuildSettings(config: project.configs[0])
+                try expect(buildSettings["SETTING"]?.stringValue) == "exact"
+
+                buildSettings = project.getProjectBuildSettings(config: project.configs[1])
+                try expect(buildSettings["SETTING"]?.stringValue) == "partial"
+            }
+
             $0.it("sets project SDKROOT if there is only a single platform") {
                 var project = Project(
                     name: "test",
